@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,76 +27,50 @@ const IncomingCallModal = ({
   onAccept,
   onDecline,
 }: IncomingCallModalProps) => {
-  const [isRinging, setIsRinging] = useState(false);
-  const [audioContext, setAudioContext] = useState<AudioContext | null>(null);
-
-  // Ringtone using Web Audio API
-  const playRingtone = () => {
-    if (!audioContext) {
-      const ctx = new (window.AudioContext ||
-        (window as any).webkitAudioContext)();
-      setAudioContext(ctx);
-
-      // Create a simple ringtone pattern
-      const playTone = (
-        frequency: number,
-        duration: number,
-        delay: number = 0,
-      ) => {
-        setTimeout(() => {
-          const oscillator = ctx.createOscillator();
-          const gainNode = ctx.createGain();
-
-          oscillator.connect(gainNode);
-          gainNode.connect(ctx.destination);
-
-          oscillator.frequency.setValueAtTime(frequency, ctx.currentTime);
-          oscillator.type = "sine";
-
-          gainNode.gain.setValueAtTime(0, ctx.currentTime);
-          gainNode.gain.linearRampToValueAtTime(0.1, ctx.currentTime + 0.1);
-          gainNode.gain.linearRampToValueAtTime(0, ctx.currentTime + duration);
-
-          oscillator.start(ctx.currentTime);
-          oscillator.stop(ctx.currentTime + duration);
-        }, delay);
-      };
-
-      // Play ringtone pattern (classic phone ring)
-      const ringPattern = () => {
-        playTone(800, 0.5, 0);
-        playTone(600, 0.5, 600);
-        playTone(800, 0.5, 1200);
-        playTone(600, 0.5, 1800);
-      };
-
-      if (isOpen) {
-        ringPattern();
-        const interval = setInterval(ringPattern, 3000);
-        return () => clearInterval(interval);
-      }
-    }
-  };
-
+  // Ring until the call is answered, declined or given up. The server stops the
+  // call if nobody answers.
   useEffect(() => {
-    if (isOpen && caller) {
-      setIsRinging(true);
-      playRingtone();
+    if (!isOpen) return;
 
-      // Auto-decline after 30 seconds
-      const timeout = setTimeout(() => {
-        onDecline();
-      }, 30000);
+    const audioContext = new (window.AudioContext ||
+      (window as any).webkitAudioContext)();
 
-      return () => {
-        clearTimeout(timeout);
-        setIsRinging(false);
-        if (audioContext) {
-          audioContext.close();
-        }
-      };
-    }
-  }, [isOpen, caller, audioContext, onDecline]);
+    const playTone = (frequency: number, delay: number) => {
+      const duration = 0.5;
+      const start = audioContext.currentTime + delay;
+      const oscillator = audioContext.createOscillator();
+      const gainNode = audioContext.createGain();
+
+      oscillator.connect(gainNode);
+      gainNode.connect(audioContext.destination);
+
+      oscillator.frequency.setValueAtTime(frequency, start);
+      oscillator.type = "sine";
+
+      gainNode.gain.setValueAtTime(0, start);
+      gainNode.gain.linearRampToValueAtTime(0.1, start + 0.1);
+      gainNode.gain.linearRampToValueAtTime(0, start + duration);
+
+      oscillator.start(start);
+      oscillator.stop(start + duration);
+    };
+
+    // Classic phone ring pattern
+    const ring = () => {
+      playTone(800, 0);
+      playTone(600, 0.6);
+      playTone(800, 1.2);
+      playTone(600, 1.8);
+    };
+
+    ring();
+    const interval = setInterval(ring, 3000);
+
+    return () => {
+      clearInterval(interval);
+      audioContext.close();
+    };
+  }, [isOpen]);
 
   if (!caller) return null;
 
@@ -117,12 +91,12 @@ const IncomingCallModal = ({
           <div className="relative">
             <div
               className={`absolute inset-0 rounded-full ${
-                isRinging ? "animate-ping" : ""
+                isOpen ? "animate-ping" : ""
               } bg-green-400 opacity-30`}
             />
             <div
               className={`absolute inset-2 rounded-full ${
-                isRinging ? "animate-pulse" : ""
+                isOpen ? "animate-pulse" : ""
               } bg-green-300 opacity-50`}
             />
             <Avatar className="relative w-24 h-24 sm:w-32 sm:h-32 ring-4 ring-green-200">
@@ -178,7 +152,6 @@ const IncomingCallModal = ({
           {/* Instructions */}
           <div className="text-center text-sm text-gray-500 pt-2">
             <p>Tap to answer or decline the call</p>
-            <p className="text-xs mt-1">Call will auto-decline in 30 seconds</p>
           </div>
         </div>
       </DialogContent>

@@ -7,6 +7,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ArrowLeft, Search, MessageCircle, Clock, Users } from "lucide-react";
+import { API_CONFIG } from "@/config/env";
 import { authFetch, authService, type User } from "@/services/auth";
 import { useToast } from "@/components/ui/use-toast";
 import { useSocket } from "@/contexts/SocketContext";
@@ -46,9 +47,8 @@ const ChatHistory = () => {
   const loadConversations = async (userId: string) => {
     try {
       setIsLoading(true);
-      const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
       const response = await authFetch(
-        `${API_URL}/api/conversations/${userId}`,
+        `${API_CONFIG.BASE_URL}/conversations/${userId}`,
       );
       if (!response.ok) {
         throw new Error("Failed to fetch conversations");

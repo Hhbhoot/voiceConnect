@@ -12,6 +12,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { Image as ImageIcon, Upload, X, AlertCircle, Send } from "lucide-react";
+import { API_CONFIG } from "@/config/env";
 import { useToast } from "@/components/ui/use-toast";
 
 interface ImageUploadProps {
@@ -99,8 +100,6 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
       const formData = new FormData();
       formData.append("image", selectedFile);
 
-      const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
-
       // Simulate progress for better UX
       const progressInterval = setInterval(() => {
         setUploadProgress((prev) => {
@@ -112,7 +111,7 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
         });
       }, 100);
 
-      const response = await fetch(`${API_URL}/api/upload/image`, {
+      const response = await fetch(`${API_CONFIG.BASE_URL}/upload/image`, {
         method: "POST",
         body: formData,
         headers: {

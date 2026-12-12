@@ -169,20 +169,6 @@ userSchema.methods.updateActivity = async function (type) {
   await this.save();
 };
 
-userSchema.methods.setOnline = async function (socketId = null) {
-  this.isOnline = true;
-  this.lastSeen = new Date();
-  this.socketId = socketId;
-  await this.save();
-};
-
-userSchema.methods.setOffline = async function () {
-  this.isOnline = false;
-  this.lastSeen = new Date();
-  this.socketId = null;
-  await this.save();
-};
-
 // Static methods
 userSchema.statics.findByUsername = function (username) {
   return this.findOne({ username: new RegExp(`^${username}$`, "i") });

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -23,23 +23,37 @@ import { useSocket } from "@/contexts/SocketContext";
 import { authService, type User } from "@/services/auth";
 import { useToast } from "@/components/ui/use-toast";
 
+interface CallState {
+  targetUser: User;
+  offer?: RTCSessionDescriptionInit;
+  isIncoming: boolean;
+  isVideoCall?: boolean;
+}
+
+const UNAVAILABLE_MESSAGES: Record<string, string> = {
+  offline: "is offline right now",
+  busy: "is on another call",
+  "no-answer": "didn't answer",
+};
+
 const Call = () => {
-  const location = useLocation();
+  const state = useLocation().state as CallState | null;
+
+  // Opened directly, without choosing someone to call
+  if (!state?.targetUser) return <Navigate to="/dashboard" replace />;
+
+  return <CallScreen {...state} />;
+};
+
+const CallScreen = ({
+  targetUser,
+  offer,
+  isIncoming,
+  isVideoCall = false,
+}: CallState) => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { socket } = useSocket();
-
-  const {
-    targetUser,
-    offer,
-    isIncoming,
-    isVideoCall = false,
-  } = location.state as {
-    targetUser: User;
-    offer?: RTCSessionDescriptionInit;
-    isIncoming: boolean;
-    isVideoCall?: boolean;
-  };
 
   const [callStatus, setCallStatus] = useState<
     "connecting" | "connected" | "ended"
@@ -48,52 +62,48 @@ const Call = () => {
   const [isVideoOn, setIsVideoOn] = useState(isVideoCall);
   const [isSpeakerOn, setIsSpeakerOn] = useState(true);
   const [callDuration, setCallDuration] = useState(0);
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  const callStartTime = useRef<number>(0);
   const durationInterval = useRef<NodeJS.Timeout>();
   const localAudioRef = useRef<HTMLAudioElement>(null);
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const callEndedRef = useRef(false);
+  const signalSentRef = useRef(false);
 
   useEffect(() => {
-    const user = authService.getCurrentUser();
-    if (!user) {
+    if (!authService.getCurrentUser()) {
       navigate("/");
       return;
     }
-    setCurrentUser(user);
+    // Still connecting, e.g. right after a page reload
+    if (!socket) return;
+
+    callEndedRef.current = false;
+    signalSentRef.current = false;
+
+    // Socket event listeners
+    socket.on("call-answered", handleCallAnswered);
+    socket.on("call-ended", handleCallEnded);
+    socket.on("call-rejected", handleCallRejected);
+    socket.on("call-unavailable", handleCallUnavailable);
+    socket.on("ice-candidate", handleIceCandidate);
+    socket.on("connect", handleReconnect);
 
     initializeCall();
 
-    // Socket event listeners
-    if (socket) {
-      socket.on("call-answered", handleCallAnswered);
-      socket.on("call-ended", handleCallEnded);
-      socket.on("call-rejected", handleCallRejected);
-      socket.on("ice-candidate", handleIceCandidate);
-    }
-
     return () => {
       // Cleanup listeners
-      if (socket) {
-        socket.off("call-answered", handleCallAnswered);
-        socket.off("call-ended", handleCallEnded);
-        socket.off("call-rejected", handleCallRejected);
-        socket.off("ice-candidate", handleIceCandidate);
-      }
+      socket.off("call-answered", handleCallAnswered);
+      socket.off("call-ended", handleCallEnded);
+      socket.off("call-rejected", handleCallRejected);
+      socket.off("call-unavailable", handleCallUnavailable);
+      socket.off("ice-candidate", handleIceCandidate);
+      socket.off("connect", handleReconnect);
 
-      // End call if not already ended (e.g. user closed tab or pressed back)
-      if (!callEndedRef.current) {
-        endCall(true);
-      }
-
-      if (durationInterval.current) {
-        clearInterval(durationInterval.current);
-      }
+      // End call if not already ended (e.g. user pressed back)
+      stopCall(true);
     };
   }, [socket]);
 
@@ -109,8 +119,14 @@ const Call = () => {
 
   const initializeCall = async () => {
     try {
-      await webrtcService.initializePeerConnection(targetUser.id);
+      await webrtcService.initializePeerConnection(handleConnectionFailed);
       const localStream = await webrtcService.getUserMedia(!isVideoCall);
+
+      // The call may have ended while waiting for the microphone permission
+      if (callEndedRef.current) {
+        webrtcService.endCall();
+        return;
+      }
 
       // Setup local media
       if (isVideoCall && localVideoRef.current) {
@@ -125,42 +141,48 @@ const Call = () => {
       if (isIncoming && offer) {
         // Answer incoming call
         const answer = await webrtcService.createAnswer(offer);
-        if (socket) {
-          socket.emit("answer-call", {
-            targetUserId: targetUser.id,
-            answer,
-            isVideoCall,
-          });
-        }
-        setCallStatus("connected");
-        attachRemoteStream();
+        if (callEndedRef.current) return;
+        socket?.emit("answer-call", {
+          targetUserId: targetUser.id,
+          answer,
+          isVideoCall,
+        });
+        markConnected();
       } else {
         // Make outgoing call
-        const offer = await webrtcService.createOffer();
-        if (socket) {
-          socket.emit("call-user", {
-            targetUserId: targetUser.id,
-            offer,
-            isVideoCall,
-          });
-        }
+        const newOffer = await webrtcService.createOffer();
+        if (callEndedRef.current) return;
+        socket?.emit("call-user", {
+          targetUserId: targetUser.id,
+          offer: newOffer,
+          isVideoCall,
+        });
       }
-
-      // Start call timer
-      callStartTime.current = Date.now();
-      durationInterval.current = setInterval(() => {
-        const elapsed = Math.floor((Date.now() - callStartTime.current) / 1000);
-        setCallDuration(elapsed);
-      }, 1000);
+      signalSentRef.current = true;
+      webrtcService.startSendingCandidates();
     } catch (error) {
+      // Hanging up while connecting also lands here
+      if (callEndedRef.current) return;
       console.error("Error initializing call:", error);
       toast({
         title: "Call Error",
         description: "Failed to initialize the call",
         variant: "destructive",
       });
-      navigate("/dashboard");
+      endCall();
     }
+  };
+
+  // The call was answered: the timer starts now, not while ringing
+  const markConnected = () => {
+    setCallStatus("connected");
+    attachRemoteStream();
+
+    const answeredAt = Date.now();
+    clearInterval(durationInterval.current);
+    durationInterval.current = setInterval(() => {
+      setCallDuration(Math.floor((Date.now() - answeredAt) / 1000));
+    }, 1000);
   };
 
   const attachRemoteStream = () => {
@@ -180,15 +202,13 @@ const Call = () => {
   }) => {
     try {
       await webrtcService.handleAnswer(data.answer);
-      setCallStatus("connected");
-      attachRemoteStream();
+      markConnected();
     } catch (error) {
       console.error("Error handling answer:", error);
     }
   };
 
   const handleCallEnded = () => {
-    console.log("Remote ended call");
     setCallStatus("ended");
     endCall(false); // Don't notify server as they already know
   };
@@ -199,10 +219,40 @@ const Call = () => {
       description: `${targetUser.username} declined your call`,
       variant: "destructive",
     });
-    navigate("/dashboard");
+    endCall(false);
   };
 
-  const handleIceCandidate = async (data: { candidate: RTCIceCandidate }) => {
+  const handleCallUnavailable = ({ reason }: { reason: string }) => {
+    const message = UNAVAILABLE_MESSAGES[reason];
+    toast({
+      title: "Call not connected",
+      description: message
+        ? `${targetUser.username} ${message}`
+        : "Something went wrong. Please try again.",
+      variant: "destructive",
+    });
+    endCall(false);
+  };
+
+  const handleConnectionFailed = () => {
+    toast({
+      title: "Connection lost",
+      description: "The call could not be connected over this network.",
+      variant: "destructive",
+    });
+    endCall();
+  };
+
+  // Audio and video keep flowing while the server connection is down
+  const handleReconnect = () => {
+    if (signalSentRef.current && !callEndedRef.current) {
+      socket?.emit("resume-call");
+    }
+  };
+
+  const handleIceCandidate = async (data: {
+    candidate: RTCIceCandidateInit;
+  }) => {
     try {
       await webrtcService.handleIceCandidate(data.candidate);
     } catch (error) {
@@ -246,23 +296,23 @@ const Call = () => {
     setIsFullscreen(!isFullscreen);
   };
 
-  const endCall = (notifyServer = true) => {
+  // Releases the microphone, camera and connection
+  const stopCall = (notifyServer: boolean) => {
     if (callEndedRef.current) return;
     callEndedRef.current = true;
 
-    if (notifyServer && callStartTime.current && socket) {
-      const duration = Math.floor((Date.now() - callStartTime.current) / 1000);
-      socket.emit("end-call", { targetUserId: targetUser.id, duration });
+    if (notifyServer) {
+      socket?.emit("end-call", { targetUserId: targetUser.id });
     }
-
     webrtcService.endCall();
+    clearInterval(durationInterval.current);
+  };
 
-    if (durationInterval.current) {
-      clearInterval(durationInterval.current);
-    }
-
-    // Only navigate if we're still mounted (this might set state on unmounted component if not careful, but navigate handles it)
-    navigate("/dashboard");
+  const endCall = (notifyServer = true) => {
+    if (callEndedRef.current) return;
+    stopCall(notifyServer);
+    // Replace, so that "back" does not call this person again
+    navigate("/dashboard", { replace: true });
   };
 
   const formatDuration = (seconds: number) => {

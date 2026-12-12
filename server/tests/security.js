@@ -1,77 +1,20 @@
-// Runs the real server against a temporary in-memory MongoDB.
-// Never uses MONGODB_URI from .env. Run with: npm test
+// Run with: npm test
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { createServer } from "node:net";
-import { once } from "node:events";
-import { fileURLToPath } from "node:url";
-import { MongoMemoryServer } from "mongodb-memory-server-core";
-import { io } from "socket.io-client";
 import jwt from "jsonwebtoken";
+import {
+  JWT_SECRET,
+  connect,
+  events,
+  request,
+  signUp,
+  startServer,
+  stopServer,
+  wait,
+  waitForEvent,
+} from "./helpers.js";
 
-const JWT_SECRET = "test-only-secret";
-const sockets = [];
-let mongo, server, base, alice, bob, carol;
-
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const freePort = async () => {
-  const probe = createServer().listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const { port } = probe.address();
-  probe.close();
-  await once(probe, "close");
-  return port;
-};
-
-const request = (path, { token, body, method, ip } = {}) =>
-  fetch(base + path, {
-    method: method ?? (body ? "POST" : "GET"),
-    headers: {
-      ...(body && { "Content-Type": "application/json" }),
-      ...(ip && { "X-Forwarded-For": ip }),
-      ...(token && { Authorization: `Bearer ${token}` }),
-    },
-    body: body && JSON.stringify(body),
-  });
-
-const signUp = (username, email = `${username}@example.com`) =>
-  request("/api/auth/register", {
-    body: { username, email, password: "secret12", gender: "other" },
-  });
-
-// Connects with `account`'s token; `claimed` is the identity sent in "join".
-const connect = async (account, claimed = account.user) => {
-  const socket = io(base, {
-    auth: { token: account.token },
-    forceNew: true,
-    reconnection: false,
-    transports: ["websocket"],
-  });
-  sockets.push(socket);
-  socket.received = [];
-  socket.onAny((event, data) => socket.received.push({ event, data }));
-  await new Promise((resolve, reject) => {
-    socket.on("connect", resolve);
-    socket.on("connect_error", reject);
-  });
-  socket.emit("join", claimed);
-  await wait(200);
-  return socket;
-};
-
-const events = (socket, name) =>
-  socket.received.filter((e) => e.event === name).map((e) => e.data);
-
-const waitForEvent = async (socket, name) => {
-  for (let i = 0; i < 100; i++) {
-    const [first] = events(socket, name);
-    if (first) return first;
-    await wait(20);
-  }
-  assert.fail(`timed out waiting for "${name}"`);
-};
+let alice, bob, carol;
 
 const chatBetween = async (account, partner) =>
   (
@@ -81,30 +24,7 @@ const chatBetween = async (account, partner) =>
   ).json();
 
 before(async () => {
-  mongo = await MongoMemoryServer.create();
-  const port = await freePort();
-  base = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, ["index.js"], {
-    cwd: fileURLToPath(new URL("..", import.meta.url)),
-    env: {
-      ...process.env,
-      PORT: String(port),
-      JWT_SECRET,
-      TRUST_PROXY_HOPS: "1", // lets tests choose a client IP
-      MONGODB_URI: mongo.getUri("voiceconnect-test"),
-    },
-    stdio: "ignore",
-  });
-
-  for (let i = 0; ; i++) {
-    try {
-      await request("/");
-      break;
-    } catch (error) {
-      if (i === 100) throw error;
-      await wait(100);
-    }
-  }
+  await startServer();
 
   alice = await (await signUp("alice")).json();
   bob = await (await signUp("bobby")).json();
@@ -118,11 +38,7 @@ before(async () => {
   await waitForEvent(socket, "message");
 });
 
-after(async () => {
-  sockets.forEach((socket) => socket.disconnect());
-  server?.kill();
-  await mongo?.stop();
-});
+after(stopServer);
 
 const privateRoutes = () => [
   ["GET", `/api/users/stats/${alice.user.id}`],

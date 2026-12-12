@@ -15,6 +15,7 @@ import conversationRoutes from "./modules/chat/conversation.routes.js";
 import callRoutes from "./modules/call/call.routes.js";
 import uploadRoutes from "./modules/upload/upload.routes.js";
 import { InitializeSocket } from "./socket.js";
+import { resetPresence } from "./modules/shared/presence.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -50,7 +51,9 @@ app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 console.log("🚀 Starting VoiceConnect Backend Server...");
 
 // Connect to MongoDB
-connectDatabase();
+connectDatabase()
+  .then(resetPresence)
+  .catch((error) => console.error("Presence reset error:", error));
 
 // Health check endpoint
 app.get("/", (req, res) => {

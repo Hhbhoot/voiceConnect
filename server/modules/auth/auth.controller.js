@@ -24,9 +24,6 @@ export const login = async (req, res) => {
       return res.status(401).json({ error: "Invalid email or password" });
     }
 
-    // Set user as online
-    await user.setOnline();
-
     console.log(`✅ User logged in: ${email} (${user._id})`);
 
     const generateJWT = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
@@ -85,9 +82,6 @@ export const register = async (req, res) => {
     });
 
     await user.save();
-
-    // Set user as online
-    await user.setOnline();
 
     console.log(`✅ New user registered: ${email} (${user._id})`);
 

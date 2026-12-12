@@ -1,3 +1,5 @@
+import { API_CONFIG } from "@/config/env";
+
 // Enhanced notification service for VoiceConnect with chat notifications
 
 export class NotificationService {
@@ -80,8 +82,7 @@ export class NotificationService {
           timestamp: Date.now(),
           token: localStorage.getItem("token"),
           userId: currentUserId, // We need to add this argument to the function
-          apiUrl:
-            import.meta.env.VITE_API_BASE_URL || "http://localhost:3001/api", // Or use API_CONFIG if imported
+          apiUrl: API_CONFIG.BASE_URL,
         },
         actions: [
           { action: "reply", title: "Reply" },

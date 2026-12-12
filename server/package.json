@@ -10,7 +10,7 @@
     "seed": "node scripts/seedData.js",
     "db:reset": "node scripts/resetDatabase.js",
     "format": "prettier --write .",
-    "test": "node --test tests/security.js"
+    "test": "node --test tests/security.js tests/calls.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
