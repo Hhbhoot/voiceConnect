@@ -27,6 +27,7 @@ import {
   mergeMessages,
   type Message,
 } from "@/lib/messages";
+import { createId } from "@/lib/utils";
 import { API_CONFIG } from "@/config/env";
 import { authFetch, authService, type User } from "@/services/auth";
 import { useSocket } from "@/contexts/SocketContext";
@@ -44,12 +45,6 @@ const SEND_TIMEOUT = 10000;
 // An error whose message can be shown to the user
 class DeliveryError extends Error {}
 
-// crypto.randomUUID is missing when the app is opened over plain http
-const createClientId = () =>
-  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-
 const Chat = () => {
   const location = useLocation();
   const navigate = useNavigate();
@@ -64,7 +59,7 @@ const Chat = () => {
   const [newMessage, setNewMessage] = useState("");
   const [isTyping, setIsTyping] = useState(false);
   const [partnerTyping, setPartnerTyping] = useState(false);
-  const [isOnline, setIsOnline] = useState(true);
+  const [isOnline, setIsOnline] = useState(chatUser?.isOnline ?? false);
   const [showImageUpload, setShowImageUpload] = useState(false);
   const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
@@ -92,9 +87,11 @@ const Chat = () => {
     setCurrentUser(user);
 
     if (!chatUser) {
-      navigate("/dashboard");
+      openRequestedChat();
       return;
     }
+
+    setIsOnline(chatUser.isOnline ?? false);
 
     // Start empty when switching to another person
     setMessages([]);
@@ -111,7 +108,27 @@ const Chat = () => {
       listenersSetupRef.current = false;
       chatRoomJoinedRef.current = false;
     };
-  }, [chatUser, navigate]);
+  }, [chatUser, location.search, navigate]);
+
+  // Links such as /chat?user=<id>, used by notifications
+  const openRequestedChat = async () => {
+    const userId = new URLSearchParams(location.search).get("user");
+    try {
+      const users = userId ? await authService.getUsers() : [];
+      const user = users.find((u) => u.id === userId);
+      if (user) {
+        navigate(`/chat?user=${user.id}`, {
+          replace: true,
+          state: { chatUser: user },
+        });
+        return;
+      }
+    } catch (error) {
+      console.error("Error opening chat:", error);
+    }
+    // Keep a newer page if the user has moved on in the meantime
+    if (window.location.pathname === "/chat") navigate("/dashboard");
+  };
 
   // Setup socket event listeners only once
   useEffect(() => {
@@ -397,7 +414,7 @@ const Chat = () => {
     message: Pick<Message, "content" | "type"> & Partial<Message>,
   ) => {
     if (!currentUser || !chatUser) return;
-    const clientId = createClientId();
+    const clientId = createId();
     deliver({
       id: clientId,
       clientId,
@@ -548,7 +565,7 @@ const Chat = () => {
     return (
       <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-purple-50 flex items-center justify-center">
         <div className="text-center">
-          <h2 className="text-xl font-semibold mb-2">No chat selected</h2>
+          <h2 className="text-xl font-semibold mb-2">Opening chat...</h2>
           <Button onClick={() => navigate("/dashboard")}>
             Return to Dashboard
           </Button>
@@ -605,7 +622,7 @@ const Chat = () => {
                 variant="outline"
                 size="sm"
                 onClick={startVideoCall}
-                disabled={!isOnline || !isConnected}
+                disabled={!isConnected}
                 title="Start video call"
               >
                 <Video className="w-4 h-4 sm:mr-2" />
@@ -615,7 +632,7 @@ const Chat = () => {
                 variant="outline"
                 size="sm"
                 onClick={startVoiceCall}
-                disabled={!isOnline || !isConnected}
+                disabled={!isConnected}
                 title="Start voice call"
               >
                 <Phone className="w-4 h-4 sm:mr-2" />

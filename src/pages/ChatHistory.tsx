@@ -140,7 +140,7 @@ const ChatHistory = () => {
           id: user._id,
           username: user.username,
           avatar: user.avatar,
-          online: user.isOnline || false,
+          isOnline: user.isOnline || false,
         },
       },
     });

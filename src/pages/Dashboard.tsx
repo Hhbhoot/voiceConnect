@@ -24,6 +24,8 @@ import { useSocket } from "@/contexts/SocketContext";
 import { webrtcService } from "@/services/webrtc";
 import { useToast } from "@/components/ui/use-toast";
 import CallingIndicator from "@/components/CallingIndicator";
+import NotificationPrompt from "@/components/NotificationPrompt";
+import { disablePush } from "@/services/push";
 import BackendStatus from "@/components/BackendStatus";
 import { useChatNotifications } from "@/contexts/ChatNotificationContext";
 
@@ -56,13 +58,17 @@ const Dashboard = () => {
     if (socket && isConnected) {
       const handleUserOnline = (userData: User) => {
         setUsers((prev) =>
-          prev.map((u) => (u.id === userData.id ? { ...u, online: true } : u)),
+          prev.map((u) =>
+            u.id === userData.id ? { ...u, isOnline: true } : u,
+          ),
         );
       };
 
       const handleUserOffline = (userData: { id: string }) => {
         setUsers((prev) =>
-          prev.map((u) => (u.id === userData.id ? { ...u, online: false } : u)),
+          prev.map((u) =>
+            u.id === userData.id ? { ...u, isOnline: false } : u,
+          ),
         );
       };
 
@@ -132,6 +138,7 @@ const Dashboard = () => {
   // Incoming call handling is now managed globally
 
   const handleLogout = () => {
+    disablePush();
     authService.logout();
     disconnectSocket(); // Use context disconnect
     navigate("/");
@@ -195,6 +202,7 @@ const Dashboard = () => {
         </div>
 
         <div className="max-w-6xl mx-auto px-4 py-6">
+          <NotificationPrompt />
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
             {/* Sidebar */}
             <div className="lg:col-span-1">
@@ -334,7 +342,7 @@ const Dashboard = () => {
                             </Button>
                             <Button
                               onClick={() => handleCall(user)}
-                              disabled={!user.isOnline}
+                              disabled={!isConnected}
                               size="sm"
                               className="flex-1 sm:flex-none bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700"
                             >
@@ -345,7 +353,7 @@ const Dashboard = () => {
                             </Button>
                             <Button
                               onClick={() => handleVideoCall(user)}
-                              disabled={!user.isOnline}
+                              disabled={!isConnected}
                               size="sm"
                               className="flex-1 sm:flex-none bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700"
                             >

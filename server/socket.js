@@ -33,6 +33,10 @@ export const InitializeSocket = (server) => {
       // take the current user's ID from the event payload.
       socket.userId = user.id;
       socket.username = user.username;
+      // Used to decide which devices need a push notification
+      const { deviceId, visible } = socket.handshake.auth;
+      socket.data.deviceId = typeof deviceId === "string" ? deviceId : null;
+      socket.data.visible = visible === true;
       next();
     } catch (error) {
       next(new Error("Authentication error"));

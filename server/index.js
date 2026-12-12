@@ -14,6 +14,8 @@ import chatRoutes from "./modules/chat/chat.routes.js";
 import conversationRoutes from "./modules/chat/conversation.routes.js";
 import callRoutes from "./modules/call/call.routes.js";
 import uploadRoutes from "./modules/upload/upload.routes.js";
+import pushRoutes from "./modules/push/push.routes.js";
+import { getVapidDetails } from "./modules/push/push.service.js";
 import { InitializeSocket } from "./socket.js";
 import { resetPresence } from "./modules/shared/presence.js";
 
@@ -72,6 +74,7 @@ app.use("/api/chat", chatRoutes);
 app.use("/api/conversations", conversationRoutes);
 app.use("/api/calls", callRoutes);
 app.use("/api/upload", uploadRoutes);
+app.use("/api/push", pushRoutes);
 
 const PORT = process.env.PORT || 3001;
 server.listen(PORT, "0.0.0.0", () => {
@@ -82,5 +85,9 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log(`🎯 API endpoints available at /api/*`);
   console.log(`💬 Chat with notifications enabled`);
   console.log(`📄 MongoDB integration active`);
-  console.log(`🔔 Background notifications supported`);
+  console.log(
+    getVapidDetails()
+      ? `🔔 Push notifications enabled`
+      : `🔕 Push notifications are off: VAPID keys are not set`,
+  );
 });

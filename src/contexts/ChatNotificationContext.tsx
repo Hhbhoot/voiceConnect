@@ -4,7 +4,7 @@ import { authService, type User } from "@/services/auth";
 import { notificationService } from "@/services/notifications";
 import { useToast } from "@/components/ui/use-toast";
 import { ToastAction } from "@/components/ui/toast";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { chatService } from "@/services/chat";
 
 interface ChatNotificationContextType {
@@ -38,6 +38,7 @@ export const ChatNotificationProvider: React.FC<
   const { socket } = useSocket();
   const { toast } = useToast();
   const location = useLocation();
+  const navigate = useNavigate();
 
   const [unreadMessages, setUnreadMessages] = useState<Map<string, number>>(
     new Map(),
@@ -58,6 +59,20 @@ export const ChatNotificationProvider: React.FC<
       setCurrentChatUser(null);
     }
   }, [location]);
+
+  // A notification was tapped while the app was open (see public/sw.js)
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+
+    const handleOpen = (event: MessageEvent) => {
+      if (event.data?.type !== "open") return;
+      // Leaving the call page would hang up
+      if (window.location.pathname !== "/call") navigate(event.data.url);
+    };
+    navigator.serviceWorker.addEventListener("message", handleOpen);
+    return () =>
+      navigator.serviceWorker.removeEventListener("message", handleOpen);
+  }, [navigate]);
 
   useEffect(() => {
     if (socket && currentUser) {

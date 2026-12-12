@@ -1,10 +1,22 @@
 import { io, Socket } from "socket.io-client";
 import { API_CONFIG } from "@/config/env";
+import { getDeviceId } from "./push";
+
+const isVisible = () => document.visibilityState === "visible";
 
 class SocketService {
   private socket: Socket | null = null;
   private readonly url: string = API_CONFIG.SOCKET_URL;
   private isConnecting: boolean = false;
+
+  constructor() {
+    // The server sends push notifications while the app is in the background
+    document.addEventListener("visibilitychange", () => {
+      if (this.socket?.connected) {
+        this.socket.emit("visibility", { visible: isVisible() });
+      }
+    });
+  }
 
   connect(userData: { id: string; username: string; avatar: string }) {
     // Don't create new connection if already connecting/connected
@@ -28,9 +40,13 @@ class SocketService {
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,
       withCredentials: true,
-      auth: {
-        token: localStorage.getItem("token"),
-      },
+      // Read again for every reconnect
+      auth: (send) =>
+        send({
+          token: localStorage.getItem("token"),
+          deviceId: getDeviceId(),
+          visible: isVisible(),
+        }),
     });
 
     this.socket.on("connect", () => {

@@ -3,6 +3,11 @@ import { ZodError } from "zod";
 import User from "../user/user.model.js";
 import { loginSchema, registerSchema } from "./auth.schema.js";
 
+const createToken = (user) =>
+  jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
+    expiresIn: process.env.JWT_EXPIRE || "7d",
+  });
+
 export const login = async (req, res) => {
   try {
     const safeUser = loginSchema.parse(req.body);
@@ -26,13 +31,9 @@ export const login = async (req, res) => {
 
     console.log(`✅ User logged in: ${user._id}`);
 
-    const generateJWT = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
-      expiresIn: "1d",
-    });
-
     res.json({
       user: user.toPublicJSON(),
-      token: generateJWT,
+      token: createToken(user),
     });
   } catch (error) {
     if (error instanceof ZodError) {
@@ -85,13 +86,9 @@ export const register = async (req, res) => {
 
     console.log(`✅ New user registered: ${user._id}`);
 
-    const generateJWT = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
-      expiresIn: "1d",
-    });
-
     res.status(201).json({
       user: user.toPublicJSON(),
-      token: generateJWT,
+      token: createToken(user),
     });
   } catch (error) {
     if (error instanceof ZodError) {

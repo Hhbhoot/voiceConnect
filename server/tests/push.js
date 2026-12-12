@@ -1,0 +1,267 @@
+// Run with: npm test
+import { test, before, beforeEach, after } from "node:test";
+import assert from "node:assert/strict";
+import { createECDH, randomBytes } from "node:crypto";
+import { once } from "node:events";
+import http from "node:http";
+import ece from "http_ece";
+import { generateVAPIDKeys } from "web-push";
+import {
+  connect,
+  events,
+  request,
+  signUp,
+  startServer,
+  stopServer,
+  wait,
+  waitForEvent,
+} from "./helpers.js";
+
+const RING_MS = 1500;
+const vapid = generateVAPIDKeys();
+const devices = new Map(); // endpoint path -> device
+let pushService, alice, bob, aliceSocket;
+
+const createDevice = (status = 201) => {
+  const ecdh = createECDH("prime256v1");
+  ecdh.generateKeys();
+  const auth = randomBytes(16);
+  const path = `/fcm/send/${randomBytes(12).toString("hex")}`;
+  const device = {
+    id: randomBytes(16).toString("hex"),
+    status,
+    received: [],
+    ecdh,
+    auth,
+    subscription: {
+      endpoint: `https://fcm.googleapis.com${path}`,
+      keys: {
+        p256dh: ecdh.getPublicKey("base64url"),
+        auth: auth.toString("base64url"),
+      },
+    },
+  };
+  devices.set(path, device);
+  return device;
+};
+
+const subscribe = (account, device, subscription = device.subscription) =>
+  request("/api/push/subscriptions", {
+    token: account.token,
+    body: { deviceId: device.id, subscription },
+  });
+
+// Subscribes a new device for this account
+const addDevice = async (account, status) => {
+  const device = createDevice(status);
+  assert.equal((await subscribe(account, device)).status, 201);
+  return device;
+};
+
+const waitForPush = async (device, count = 1) => {
+  for (let i = 0; i < 150; i++) {
+    if (device.received.length >= count) return device.received[count - 1];
+    await wait(20);
+  }
+  assert.fail(`expected ${count} push, got ${device.received.length}`);
+};
+
+const sendMessage = (content) =>
+  aliceSocket.timeout(3000).emitWithAck("send-message", {
+    recipientId: bob.user.id,
+    message: { content, type: "text" },
+  });
+const callBob = () =>
+  aliceSocket.emit("call-user", { targetUserId: bob.user.id, offer: "offer" });
+const hangUp = async () => {
+  aliceSocket.emit("end-call", { targetUserId: bob.user.id });
+  await wait(150);
+};
+
+before(async () => {
+  pushService = http.createServer(async (req, res) => {
+    const device = devices.get(req.url);
+    const body = Buffer.concat(await req.toArray());
+    const data = ece.decrypt(body, {
+      version: "aes128gcm",
+      privateKey: device.ecdh,
+      authSecret: device.auth,
+    });
+    device.received.push({ ...JSON.parse(data), headers: req.headers });
+    res.writeHead(device.status).end();
+  });
+  pushService.listen(0, "127.0.0.1");
+  await once(pushService, "listening");
+
+  await startServer({
+    CALL_RING_TIMEOUT_MS: String(RING_MS),
+    VAPID_PUBLIC_KEY: vapid.publicKey,
+    VAPID_PRIVATE_KEY: vapid.privateKey,
+    VAPID_SUBJECT: "mailto:test@example.com",
+    FAKE_PUSH_URL: `http://127.0.0.1:${pushService.address().port}`,
+    NODE_OPTIONS: `--import ${new URL("./fakePushService.js", import.meta.url)}`,
+  });
+  alice = await (await signUp("alice")).json();
+  aliceSocket = await connect(alice);
+});
+
+// A new Bob for every test, with no devices and the app closed
+let round = 0;
+beforeEach(async () => {
+  round += 1;
+  aliceSocket.received.length = 0;
+  bob = await (await signUp(`bobby${round}`)).json();
+});
+
+after(async () => {
+  await stopServer();
+  pushService.close();
+});
+
+test("a message reaches every device when the app is closed", async () => {
+  const phone = await addDevice(bob);
+  const laptop = await addDevice(bob);
+  await sendMessage("hello there");
+  for (const device of [phone, laptop]) {
+    const push = await waitForPush(device);
+    assert.equal(push.title, "alice");
+    assert.equal(push.body, "hello there");
+    assert.equal(push.url, `/chat?user=${alice.user.id}`);
+    assert.equal(push.headers.urgency, "high");
+    assert.equal(push.headers.topic, alice.user.id);
+    assert.match(push.headers.authorization, /^vapid t=/);
+  }
+});
+
+test("long messages are shortened without cutting emoji", async () => {
+  const phone = await addDevice(bob);
+  await sendMessage("😀".repeat(300));
+  assert.equal((await waitForPush(phone)).body, `${"😀".repeat(120)}…`);
+});
+
+test("only devices not showing the app are notified", async () => {
+  const phone = await addDevice(bob);
+  const laptop = await addDevice(bob);
+  const socket = await connect(bob, bob.user, {
+    deviceId: laptop.id,
+    visible: true,
+  });
+  await sendMessage("one");
+  await waitForPush(phone);
+  assert.equal(laptop.received.length, 0);
+
+  // The laptop's tab goes to the background
+  socket.emit("visibility", { visible: false });
+  await wait(50);
+  await sendMessage("two");
+  assert.equal((await waitForPush(laptop)).body, "two");
+  socket.disconnect();
+});
+
+test("a call rings a closed app and can be answered from it", async () => {
+  const phone = await addDevice(bob);
+  const tablet = await addDevice(bob);
+  callBob();
+  const push = await waitForPush(phone);
+  assert.equal(push.type, "call");
+  assert.equal(push.title, "alice is calling");
+  assert.equal(events(aliceSocket, "call-unavailable").length, 0);
+
+  // Tapping the notification opens the app
+  const socket = await connect(bob, bob.user, {
+    deviceId: phone.id,
+    visible: true,
+  });
+  const call = await waitForEvent(socket, "incoming-call");
+  assert.equal(call.offer, "offer");
+  assert.equal(events(socket, "incoming-call").length, 1);
+  socket.emit("answer-call", { targetUserId: alice.user.id, answer: "yes" });
+  await waitForEvent(aliceSocket, "call-answered");
+
+  // The other device stops ringing
+  assert.equal((await waitForPush(tablet, 2)).type, "call-over");
+  assert.equal(phone.received.length, 1);
+  socket.disconnect();
+  await hangUp();
+});
+
+test("an unanswered call becomes a missed call notification", async () => {
+  const phone = await addDevice(bob);
+  callBob();
+  const ringing = await waitForPush(phone);
+  await hangUp();
+  const missed = await waitForPush(phone, 2);
+  assert.equal(missed.type, "missed-call");
+  assert.equal(missed.title, "Missed call from alice");
+  // Same tag and topic, so it replaces the ringing notification
+  assert.equal(missed.tag, ringing.tag);
+  assert.equal(missed.headers.topic, ringing.headers.topic);
+
+  callBob();
+  assert.equal((await waitForPush(phone, 3)).type, "call");
+  assert.equal((await waitForPush(phone, 4)).type, "missed-call");
+  const { reason } = await waitForEvent(aliceSocket, "call-unavailable");
+  assert.equal(reason, "no-answer");
+});
+
+test("without a reachable device the user is offline", async () => {
+  const removed = await addDevice(bob, 410); // Browser was uninstalled
+  callBob();
+  const { reason } = await waitForEvent(aliceSocket, "call-unavailable");
+  assert.equal(reason, "offline");
+
+  // The server forgets devices that are gone
+  await sendMessage("anyone?");
+  await wait(200);
+  assert.equal(removed.received.length, 1);
+});
+
+test("devices can be turned off, only by their owner", async () => {
+  const phone = await addDevice(bob);
+  const remove = (token) =>
+    request(`/api/push/subscriptions/${phone.id}`, { method: "DELETE", token });
+  assert.equal((await remove()).status, 401);
+  await remove(alice.token);
+  await sendMessage("still on");
+  await waitForPush(phone);
+
+  assert.equal((await remove(bob.token)).status, 200);
+  await sendMessage("off");
+  await wait(200);
+  assert.equal(phone.received.length, 1);
+});
+
+test("a shared browser only notifies the last person who used it", async () => {
+  const shared = await addDevice(bob);
+  assert.equal((await subscribe(alice, shared)).status, 201);
+  await sendMessage("for bob only");
+  await wait(200);
+  assert.equal(shared.received.length, 0);
+  await request(`/api/push/subscriptions/${shared.id}`, {
+    method: "DELETE",
+    token: alice.token,
+  });
+});
+
+test("only real push services are accepted", async () => {
+  const device = createDevice();
+  for (const endpoint of [
+    "http://fcm.googleapis.com/fcm/send/x",
+    "https://localhost/x",
+    "https://169.254.169.254/latest/meta-data",
+    "https://fcm.googleapis.com.evil.example/x",
+    "https://evilpush.apple.com.example/x",
+    "https://fcm.googleapis.com:8443/x",
+    "https://user@fcm.googleapis.com/x",
+    "not a url",
+  ]) {
+    const { status } = await subscribe(bob, device, {
+      ...device.subscription,
+      endpoint,
+    });
+    assert.equal(status, 400, endpoint);
+  }
+  assert.equal((await request("/api/push/key")).status, 401);
+  const key = await request("/api/push/key", { token: bob.token });
+  assert.deepEqual(await key.json(), { publicKey: vapid.publicKey });
+});
