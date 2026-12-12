@@ -1,12 +1,14 @@
 import { socketService } from "./socket";
 import { API_CONFIG, DEFAULT_ICE_SERVERS } from "@/config/env";
 import { authFetch } from "./auth";
+import { getSettings } from "./settings";
 
 export class WebRTCService {
   private peerConnection: RTCPeerConnection | null = null;
   private localStream: MediaStream | null = null;
   private remoteStream: MediaStream | null = null;
   private isVideoCall: boolean = false;
+  private audioContext: AudioContext | null = null;
   // Candidates found before the offer/answer was sent. The server drops
   // candidates that do not belong to a call yet. null once sending is allowed.
   private unsentCandidates: RTCIceCandidate[] | null = [];
@@ -102,12 +104,42 @@ export class WebRTCService {
     }
   }
 
-  addLocalStreamToPeer() {
-    if (this.localStream && this.peerConnection) {
-      this.localStream.getTracks().forEach((track) => {
-        this.peerConnection?.addTrack(track, this.localStream!);
-      });
+  async addLocalStreamToPeer() {
+    const stream = this.localStream;
+    if (!stream) return;
+
+    for (const track of stream.getTracks()) {
+      const outgoing =
+        track.kind === "audio" ? await this.applyMicVolume(track) : track;
+      this.peerConnection?.addTrack(outgoing, stream);
     }
+  }
+
+  // Returns a copy of the microphone track at the volume chosen in Settings.
+  // Muting the original track also silences the copy.
+  private async applyMicVolume(
+    track: MediaStreamTrack,
+  ): Promise<MediaStreamTrack> {
+    const { micVolume } = getSettings();
+    if (micVolume === 100) return track;
+
+    const context = new AudioContext();
+    this.audioContext = context;
+    // Browsers may refuse to start audio processing without a recent click
+    await Promise.race([
+      context.resume(),
+      new Promise((resolve) => setTimeout(resolve, 500)),
+    ]);
+    if (context.state !== "running") return track;
+
+    const gain = context.createGain();
+    gain.gain.value = micVolume / 100;
+    const destination = context.createMediaStreamDestination();
+    context
+      .createMediaStreamSource(new MediaStream([track]))
+      .connect(gain)
+      .connect(destination);
+    return destination.stream.getAudioTracks()[0];
   }
 
   async createOffer() {
@@ -178,7 +210,6 @@ export class WebRTCService {
           currentFacingMode === "user" ? "environment" : "user";
 
         const newStream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
           video: {
             ...constraints,
             facingMode: newFacingMode,
@@ -232,6 +263,9 @@ export class WebRTCService {
       this.localStream.getTracks().forEach((track) => track.stop());
       this.localStream = null;
     }
+
+    this.audioContext?.close();
+    this.audioContext = null;
 
     // Clear remote stream
     this.remoteStream = null;

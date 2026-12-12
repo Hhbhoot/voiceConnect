@@ -22,6 +22,7 @@ import { webrtcService } from "@/services/webrtc";
 import { useSocket } from "@/contexts/SocketContext";
 import { authService, type User } from "@/services/auth";
 import { useToast } from "@/components/ui/use-toast";
+import { getSettings } from "@/services/settings";
 
 interface CallState {
   targetUser: User;
@@ -107,6 +108,16 @@ const CallScreen = ({
     };
   }, [socket]);
 
+  // Voice calls play through the audio element, video calls through the video
+  useEffect(() => {
+    const volume = getSettings().speakerVolume / 100;
+    for (const element of [remoteAudioRef.current, remoteVideoRef.current]) {
+      if (!element) continue;
+      element.volume = volume;
+      element.muted = !isSpeakerOn;
+    }
+  }, [isSpeakerOn]);
+
   // Re-attach local stream when video is toggled on or camera is switched
   useEffect(() => {
     if (isVideoCall && isVideoOn && localVideoRef.current) {
@@ -136,7 +147,7 @@ const CallScreen = ({
         localAudioRef.current.srcObject = localStream;
       }
 
-      webrtcService.addLocalStreamToPeer();
+      await webrtcService.addLocalStreamToPeer();
 
       if (isIncoming && offer) {
         // Answer incoming call
@@ -267,9 +278,6 @@ const CallScreen = ({
 
   const toggleSpeaker = () => {
     setIsSpeakerOn(!isSpeakerOn);
-    if (remoteAudioRef.current) {
-      remoteAudioRef.current.volume = isSpeakerOn ? 0 : 1;
-    }
   };
 
   const toggleVideo = () => {

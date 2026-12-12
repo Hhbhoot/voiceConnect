@@ -52,12 +52,10 @@ self.addEventListener("notificationclick", (event) => {
     );
   } else if (event.action === "mark_read") {
     // Send request to server to mark as read
-    console.log("Mark as read clicked for:", event.notification);
     const { apiUrl, userId, senderId, token } = event.notification.data;
 
     if (apiUrl && userId && senderId && token) {
       const markReadUrl = `${apiUrl}/chat/${userId}/${senderId}/read`;
-      console.log("Marking read via SW:", markReadUrl);
 
       event.waitUntil(
         fetch(markReadUrl, {
@@ -68,9 +66,7 @@ self.addEventListener("notificationclick", (event) => {
           },
         })
           .then((response) => {
-            if (response.ok) {
-              console.log("Successfully marked as read via SW");
-            } else {
+            if (!response.ok) {
               console.error("Failed to mark as read via SW");
             }
           })
@@ -79,10 +75,7 @@ self.addEventListener("notificationclick", (event) => {
           }),
       );
     } else {
-      console.error(
-        "Missing data for mark as read action",
-        event.notification.data,
-      );
+      console.error("Missing data for mark as read action");
     }
   } else {
     // Default click - focus window

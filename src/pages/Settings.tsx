@@ -10,7 +10,7 @@ import { Separator } from "@/components/ui/separator";
 import {
   ArrowLeft,
   Phone,
-  User,
+  User as UserIcon,
   Volume2,
   Mic,
   Bell,
@@ -18,15 +18,31 @@ import {
   Info,
   Settings as SettingsIcon,
 } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { useToast } from "@/components/ui/use-toast";
 import { authService, type User } from "@/services/auth";
+import { notificationService } from "@/services/notifications";
+import {
+  getSettings,
+  saveSettings,
+  type Settings as AppSettings,
+} from "@/services/settings";
 
 const Settings = () => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [notifications, setNotifications] = useState(true);
-  const [micVolume, setMicVolume] = useState([80]);
-  const [speakerVolume, setSpeakerVolume] = useState([90]);
-  const [autoAnswer, setAutoAnswer] = useState(false);
+  const [settings, setSettings] = useState<AppSettings>(getSettings);
   const navigate = useNavigate();
+  const { toast } = useToast();
 
   useEffect(() => {
     const user = authService.getCurrentUser();
@@ -35,31 +51,38 @@ const Settings = () => {
       return;
     }
     setCurrentUser(user);
-
-    // Load settings from localStorage
-    const savedSettings = localStorage.getItem("voiceconnect-settings");
-    if (savedSettings) {
-      const settings = JSON.parse(savedSettings);
-      setNotifications(settings.notifications ?? true);
-      setMicVolume([settings.micVolume ?? 80]);
-      setSpeakerVolume([settings.speakerVolume ?? 90]);
-      setAutoAnswer(settings.autoAnswer ?? false);
-    }
   }, [navigate]);
 
-  const saveSettings = () => {
-    const settings = {
-      notifications,
-      micVolume: micVolume[0],
-      speakerVolume: speakerVolume[0],
-      autoAnswer,
-    };
-    localStorage.setItem("voiceconnect-settings", JSON.stringify(settings));
+  const updateSettings = (changes: Partial<AppSettings>) => {
+    const updated = { ...settings, ...changes };
+    setSettings(updated);
+    saveSettings(updated);
   };
 
-  useEffect(() => {
-    saveSettings();
-  }, [notifications, micVolume, speakerVolume, autoAnswer]);
+  const toggleNotifications = async (enabled: boolean) => {
+    updateSettings({ notifications: enabled });
+    if (enabled && !(await notificationService.requestPermission())) {
+      toast({
+        title: "Notifications are blocked",
+        description: "Allow notifications for this site in your browser.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const clearCallHistory = async () => {
+    try {
+      await authService.clearCallHistory();
+      toast({ title: "Call history cleared" });
+    } catch (error) {
+      console.error("Clear call history error:", error);
+      toast({
+        title: "Error",
+        description: "Failed to clear call history. Please try again.",
+        variant: "destructive",
+      });
+    }
+  };
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-purple-50">
@@ -89,7 +112,7 @@ const Settings = () => {
         <Card className="border-0 shadow-lg bg-white/80 backdrop-blur-sm">
           <CardHeader>
             <CardTitle className="flex items-center space-x-2">
-              <User className="w-5 h-5" />
+              <UserIcon className="w-5 h-5" />
               <span>Profile</span>
             </CardTitle>
           </CardHeader>
@@ -126,12 +149,12 @@ const Settings = () => {
                 <Mic className="w-4 h-4 text-gray-600" />
                 <Label>Microphone Volume</Label>
                 <span className="text-sm text-gray-500 ml-auto">
-                  {micVolume[0]}%
+                  {settings.micVolume}%
                 </span>
               </div>
               <Slider
-                value={micVolume}
-                onValueChange={setMicVolume}
+                value={[settings.micVolume]}
+                onValueChange={([micVolume]) => updateSettings({ micVolume })}
                 max={100}
                 step={1}
                 className="w-full"
@@ -146,12 +169,14 @@ const Settings = () => {
                 <Volume2 className="w-4 h-4 text-gray-600" />
                 <Label>Speaker Volume</Label>
                 <span className="text-sm text-gray-500 ml-auto">
-                  {speakerVolume[0]}%
+                  {settings.speakerVolume}%
                 </span>
               </div>
               <Slider
-                value={speakerVolume}
-                onValueChange={setSpeakerVolume}
+                value={[settings.speakerVolume]}
+                onValueChange={([speakerVolume]) =>
+                  updateSettings({ speakerVolume })
+                }
                 max={100}
                 step={1}
                 className="w-full"
@@ -173,12 +198,12 @@ const Settings = () => {
               <div className="space-y-1">
                 <Label>Enable Notifications</Label>
                 <p className="text-sm text-gray-500">
-                  Get notified about incoming calls
+                  Get notified about incoming calls and messages
                 </p>
               </div>
               <Switch
-                checked={notifications}
-                onCheckedChange={setNotifications}
+                checked={settings.notifications}
+                onCheckedChange={toggleNotifications}
               />
             </div>
 
@@ -188,10 +213,13 @@ const Settings = () => {
               <div className="space-y-1">
                 <Label>Auto Answer</Label>
                 <p className="text-sm text-gray-500">
-                  Automatically answer incoming calls
+                  Answer voice calls automatically after 2 seconds
                 </p>
               </div>
-              <Switch checked={autoAnswer} onCheckedChange={setAutoAnswer} />
+              <Switch
+                checked={settings.autoAnswer}
+                onCheckedChange={(autoAnswer) => updateSettings({ autoAnswer })}
+              />
             </div>
           </CardContent>
         </Card>
@@ -207,8 +235,10 @@ const Settings = () => {
           <CardContent className="space-y-4">
             <div className="flex items-center justify-between">
               <div className="space-y-1">
-                <Label>End-to-End Encryption</Label>
-                <p className="text-sm text-gray-500">All calls are encrypted</p>
+                <Label>Encrypted Calls</Label>
+                <p className="text-sm text-gray-500">
+                  Audio and video are encrypted between you and the other person
+                </p>
               </div>
               <div className="w-3 h-3 bg-green-500 rounded-full" />
             </div>
@@ -219,12 +249,33 @@ const Settings = () => {
               <div className="space-y-1">
                 <Label>Call History</Label>
                 <p className="text-sm text-gray-500">
-                  Stored locally on your device
+                  Removes calls from your history only
                 </p>
               </div>
-              <Button variant="outline" size="sm">
-                Clear History
-              </Button>
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button variant="outline" size="sm">
+                    Clear History
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>
+                      Clear your call history?
+                    </AlertDialogTitle>
+                    <AlertDialogDescription>
+                      This cannot be undone. The people you called will still
+                      see these calls in their own history.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction onClick={clearCallHistory}>
+                      Clear History
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
             </div>
           </CardContent>
         </Card>

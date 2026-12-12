@@ -127,7 +127,6 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
       }
 
       const result = await response.json();
-      console.log("Upload result:", result);
       if (result.success) {
         // Send the image message
         onImageSend(

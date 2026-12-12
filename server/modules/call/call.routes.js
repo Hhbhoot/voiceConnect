@@ -6,5 +6,11 @@ const router = express.Router();
 
 router.get("/ice-servers", verifyToken, callController.getIceServers);
 router.get("/:userId", verifyToken, requireSelf, callController.getCallHistory);
+router.delete(
+  "/:userId",
+  verifyToken,
+  requireSelf,
+  callController.clearCallHistory,
+);
 
 export default router;

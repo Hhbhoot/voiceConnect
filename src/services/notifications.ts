@@ -1,4 +1,5 @@
 import { API_CONFIG } from "@/config/env";
+import { getSettings } from "./settings";
 
 // Enhanced notification service for VoiceConnect with chat notifications
 
@@ -25,6 +26,11 @@ export class NotificationService {
     }
   }
 
+  // Allowed by the browser and switched on in Settings
+  private canNotify(): boolean {
+    return this.permission === "granted" && getSettings().notifications;
+  }
+
   private setupVisibilityListener() {
     // Listen for page visibility changes
     document.addEventListener("visibilitychange", () => {
@@ -37,7 +43,6 @@ export class NotificationService {
 
   async requestPermission(): Promise<boolean> {
     if (!("Notification" in window)) {
-      console.log("This browser does not support notifications");
       return false;
     }
 
@@ -64,7 +69,7 @@ export class NotificationService {
   ) {
     // Only show notification if page is not visible or user is not in the specific chat
     if (
-      this.permission === "granted" &&
+      this.canNotify() &&
       (document.visibilityState === "hidden" ||
         this.shouldShowChatNotification(chatId))
     ) {
@@ -146,7 +151,7 @@ export class NotificationService {
     callerName: string,
     callerAvatar?: string,
   ) {
-    if (this.permission === "granted") {
+    if (this.canNotify()) {
       const title = `📞 Incoming call from ${callerName}`;
       const options = {
         body: "Click to answer the call",
@@ -193,7 +198,7 @@ export class NotificationService {
 
   // Missed message summary (when user has been away)
   showMissedMessagesNotification(count: number, senders: string[]) {
-    if (this.permission === "granted" && count > 0) {
+    if (this.canNotify() && count > 0) {
       const senderText =
         senders.length === 1
           ? senders[0]
@@ -218,7 +223,7 @@ export class NotificationService {
 
   // Call notifications (existing)
   showCallEndedNotification(callerName: string, duration: number) {
-    if (this.permission === "granted") {
+    if (this.canNotify()) {
       const minutes = Math.floor(duration / 60);
       const seconds = duration % 60;
       const durationText =
@@ -239,7 +244,7 @@ export class NotificationService {
   }
 
   showMissedCallNotification(callerName: string) {
-    if (this.permission === "granted") {
+    if (this.canNotify()) {
       new Notification(`📞 Missed call from ${callerName}`, {
         body: "You missed a call",
         icon: "/placeholder.svg",

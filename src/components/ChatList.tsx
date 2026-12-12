@@ -53,7 +53,6 @@ const ChatList = () => {
     if (!socket || !currentUser) return;
 
     const handleNewMessage = (message: any) => {
-      console.log("ChatList: Received new message event", message);
       setConversations((prevModels) => {
         const senderId = message.senderId;
         const recipientId = message.recipientId;
@@ -66,21 +65,11 @@ const ChatList = () => {
         });
 
         if (conversationIndex === -1) {
-          console.log(
-            "ChatList: Conversation not found for (sender/recipient)",
-            senderId,
-            recipientId,
-            "reloading silently...",
-          );
           // New conversation starter!
           loadConversations(true);
           return prevModels;
         }
 
-        console.log(
-          "ChatList: Updating conversation at index",
-          conversationIndex,
-        );
         const updatedConversation = { ...prevModels[conversationIndex] };
 
         updatedConversation.lastMessage = {

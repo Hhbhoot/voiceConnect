@@ -3,6 +3,7 @@ import { socketService } from "@/services/socket";
 import { authService, type User } from "@/services/auth";
 import { useToast } from "@/components/ui/use-toast";
 import { notificationService } from "@/services/notifications";
+import { getSettings } from "@/services/settings";
 import { Socket } from "socket.io-client";
 
 interface SocketContextType {
@@ -35,15 +36,10 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
   const connectSocket = (user: User) => {
     // Prevent multiple connections for the same user
     if (isConnecting || (socket && socket.connected)) {
-      console.log("🔄 Socket already connected/connecting, skipping...");
       return;
     }
 
     setIsConnecting(true);
-    console.log(
-      "🔌 Establishing new socket connection for user:",
-      user.username,
-    );
 
     const newSocket = socketService.connect(user);
 
@@ -51,7 +47,6 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
     newSocket.on("connect", () => {
       setIsConnected(true);
       setIsConnecting(false);
-      console.log("🟢 Socket connected successfully with ID:", newSocket.id);
 
       toast({
         title: "🔗 Connected",
@@ -59,17 +54,14 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
       });
 
       // Request notification permission when connected
-      notificationService.requestPermission().then((granted) => {
-        if (granted) {
-          console.log("🔔 Notifications enabled for incoming calls");
-        }
-      });
+      if (getSettings().notifications) {
+        notificationService.requestPermission();
+      }
     });
 
     newSocket.on("disconnect", (reason) => {
       setIsConnected(false);
       setIsConnecting(false);
-      console.log("🔴 Socket disconnected:", reason);
 
       // Only show error if it's an unexpected disconnect
       if (reason !== "io client disconnect") {
@@ -96,7 +88,6 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
     newSocket.on("reconnect", (attemptNumber) => {
       setIsConnected(true);
       setIsConnecting(false);
-      console.log("🔄 Socket reconnected after", attemptNumber, "attempts");
       toast({
         title: "🔗 Reconnected",
         description: "Connection restored",
@@ -108,7 +99,6 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
 
   const disconnectSocket = () => {
     if (socket) {
-      console.log("🔌 Manually disconnecting socket");
       socket.disconnect();
       socketService.disconnect();
       setSocket(null);
@@ -121,7 +111,6 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
   useEffect(() => {
     const user = authService.getCurrentUser();
     if (user && !socket && !isConnecting) {
-      console.log("🔍 Auto-connecting for logged in user:", user.username);
       connectSocket(user);
     }
   }, []); // Empty dependency array to run only once on mount
@@ -141,7 +130,6 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
     const handleUserLogin = () => {
       const user = authService.getCurrentUser();
       if (user && !socket && !isConnecting) {
-        console.log("🔍 User logged in, connecting socket:", user.username);
         connectSocket(user);
       }
     };

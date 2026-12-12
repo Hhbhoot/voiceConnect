@@ -18,6 +18,17 @@ export const getCallHistory = async (req, res) => {
   }
 };
 
+// Clear the user's own history. The other participant keeps theirs.
+export const clearCallHistory = async (req, res) => {
+  try {
+    await Call.clearHistoryFor(req.user.id);
+    res.json({ message: "Call history cleared" });
+  } catch (error) {
+    console.error("Clear call history error:", error);
+    res.status(500).json({ error: "Failed to clear call history" });
+  }
+};
+
 // Servers that help two browsers connect. STUN is enough on most home networks;
 // strict mobile and office networks also need a TURN server to relay the call.
 export const getIceServers = (req, res) => {

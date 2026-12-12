@@ -81,7 +81,6 @@ const History = () => {
       }
 
       const history = await response.json();
-      console.log("📞 Loaded call history:", history);
 
       // Filter out calls with invalid data
       const validCalls = history.filter((call: any) => {

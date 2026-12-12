@@ -1,8 +1,5 @@
 import mongoose from "mongoose";
 import dotenv from "dotenv";
-import User from "../models/User.js";
-import Message from "../models/Message.js";
-import Call from "../models/Call.js";
 
 // Load environment variables
 dotenv.config();
@@ -45,11 +42,8 @@ const resetDatabase = async () => {
     console.log("=====================================");
     console.log("🎉 Database reset completed!");
     console.log("");
-    console.log("🌱 To seed with sample data, run:");
-    console.log("   npm run seed");
-    console.log("");
     console.log("🚀 To start fresh, run:");
-    console.log("   npm run dev:mongodb");
+    console.log("   npm run dev");
   } catch (error) {
     console.error("❌ Reset failed:", error);
   } finally {

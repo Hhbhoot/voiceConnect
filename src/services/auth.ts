@@ -106,6 +106,18 @@ class AuthService {
     }
     return response.json();
   }
+
+  async clearCallHistory(): Promise<void> {
+    const user = this.getCurrentUser();
+    if (!user) throw new Error("No user logged in");
+
+    const response = await authFetch(`${API_URL}/calls/${user.id}`, {
+      method: "DELETE",
+    });
+    if (!response.ok) {
+      throw new Error("Failed to clear call history");
+    }
+  }
 }
 
 export const authService = new AuthService();

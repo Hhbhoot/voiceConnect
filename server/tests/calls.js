@@ -257,3 +257,51 @@ test("ICE servers include TURN and require a login", async () => {
     credential: "turn-pass",
   });
 });
+
+test("stats count answered and missed calls", async () => {
+  const { aliceSocket, bobSocket } = await connectedCall();
+  await wait(1100);
+  aliceSocket.emit("end-call", { targetUserId: bob.user.id });
+  await waitForEvent(bobSocket, "call-ended");
+  bobSocket.disconnect();
+  await wait(100);
+  callUser(aliceSocket, bob);
+  await waitForEvent(aliceSocket, "call-unavailable");
+  await lastCall(alice);
+
+  const response = await request(`/api/users/stats/${alice.user.id}`, {
+    token: alice.token,
+  });
+  const { user, calls } = await response.json();
+  assert.equal(user.totalCalls, 1);
+  assert.equal(calls.totalCalls, 2);
+  assert.equal(calls.answeredCalls, 1);
+  assert.equal(calls.missedCalls, 1);
+  assert.equal(calls.totalDuration, 1);
+  assert.equal(calls.averageDuration, 1);
+});
+
+test("clearing call history only affects your own list", async () => {
+  const aliceSocket = await tab(alice);
+  callUser(aliceSocket, bob);
+  await waitForEvent(aliceSocket, "call-unavailable");
+  assert.ok(await lastCall(alice));
+
+  const clear = (account) =>
+    request(`/api/calls/${alice.user.id}`, {
+      method: "DELETE",
+      token: account?.token,
+    });
+  assert.equal((await clear()).status, 401);
+  assert.equal((await clear(bob)).status, 403);
+  assert.ok(await lastCall(alice));
+
+  assert.equal((await clear(alice)).status, 200);
+  assert.equal(await lastCall(alice), undefined);
+  assert.ok(await lastCall(bob));
+  assert.equal((await lastCall(bob)).hiddenFor, undefined);
+
+  // New calls show up again
+  callUser(aliceSocket, bob);
+  assert.ok(await lastCall(alice));
+});

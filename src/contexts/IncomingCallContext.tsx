@@ -4,6 +4,7 @@ import { useSocket } from "./SocketContext";
 import { type User } from "@/services/auth";
 import { useToast } from "@/components/ui/use-toast";
 import { notificationService } from "@/services/notifications";
+import { getSettings } from "@/services/settings";
 import IncomingCallModal from "@/components/IncomingCallModal";
 
 interface IncomingCallData {
@@ -18,6 +19,8 @@ interface IncomingCallContextType {
   acceptCall: () => void;
   declineCall: () => void;
 }
+
+const AUTO_ANSWER_DELAY = 2000;
 
 const IncomingCallContext = createContext<IncomingCallContextType | undefined>(
   undefined,
@@ -56,11 +59,6 @@ export const IncomingCallProvider: React.FC<IncomingCallProviderProps> = ({
         callId: string;
         isVideoCall?: boolean;
       }) => {
-        console.log(
-          `📞 Incoming ${data.isVideoCall ? "video" : "voice"} call from:`,
-          data.from.username,
-        );
-
         // Set incoming call state
         setIncomingCall({
           caller: data.from,
@@ -116,7 +114,6 @@ export const IncomingCallProvider: React.FC<IncomingCallProviderProps> = ({
 
   const acceptCall = () => {
     if (incomingCall) {
-      console.log("✅ Accepting call from:", incomingCall.caller.username);
       notificationService.clearCallNotifications();
       navigate("/call", {
         state: {
@@ -132,7 +129,6 @@ export const IncomingCallProvider: React.FC<IncomingCallProviderProps> = ({
 
   const declineCall = () => {
     if (incomingCall && socket) {
-      console.log("❌ Declining call from:", incomingCall.caller.username);
       notificationService.clearCallNotifications();
       socket.emit("reject-call", { targetUserId: incomingCall.caller.id });
       setIncomingCall(null);
@@ -142,6 +138,28 @@ export const IncomingCallProvider: React.FC<IncomingCallProviderProps> = ({
       });
     }
   };
+
+  // Auto answer (Settings). Voice only: the camera must never start by itself.
+  // It rings briefly first, so the user knows the microphone is about to open.
+  useEffect(() => {
+    if (!incomingCall || incomingCall.isVideoCall) return;
+    if (!getSettings().autoAnswer) return;
+
+    const timeout = setTimeout(() => {
+      // The call rings in every open tab, but only one of them may answer
+      navigator.locks.request(
+        `answer-${incomingCall.callId}`,
+        { ifAvailable: true },
+        async (lock) => {
+          if (!lock) return;
+          acceptCall();
+          await new Promise((resolve) => setTimeout(resolve, 10000));
+        },
+      );
+    }, AUTO_ANSWER_DELAY);
+
+    return () => clearTimeout(timeout);
+  }, [incomingCall]);
 
   const value: IncomingCallContextType = {
     incomingCall,
