@@ -1,6 +1,16 @@
 import Message from "./message.model.js";
 import User from "../user/user.model.js";
+import { notifyDevices } from "../push/push.service.js";
 import { isValidId, chatRoomId } from "../shared/validate.js";
+
+const DAY = 24 * 60 * 60;
+
+const shorten = (text, maxLength = 120) => {
+  const characters = [...text]; // Does not cut emoji in half
+  return characters.length > maxLength
+    ? `${characters.slice(0, maxLength).join("")}…`
+    : text;
+};
 
 // Attachment details by message type. The URL comes from the upload API.
 const toAttachment = (message) => {
@@ -138,6 +148,19 @@ export default (io, socket) => {
         recipientId,
         socket.userId,
       ]).emit("message", messageResponse);
+
+      notifyDevices(
+        io,
+        recipientId,
+        {
+          type: "chat",
+          title: socket.username,
+          body: shorten(saved.content),
+          tag: `chat-${socket.userId}`,
+          url: `/chat?user=${socket.userId}`,
+        },
+        { ttl: 3 * DAY, topic: socket.userId },
+      );
 
       await User.updateOne(
         { _id: socket.userId },

@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import { socketService } from "@/services/socket";
 import { authService, type User } from "@/services/auth";
 import { useToast } from "@/components/ui/use-toast";
-import { notificationService } from "@/services/notifications";
+import { enablePush } from "@/services/push";
 import { getSettings } from "@/services/settings";
 import { Socket } from "socket.io-client";
 
@@ -53,10 +53,8 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
         description: "Connected to VoiceConnect server",
       });
 
-      // Request notification permission when connected
-      if (getSettings().notifications) {
-        notificationService.requestPermission();
-      }
+      // Refreshes the subscription; the dashboard asks for the permission
+      if (getSettings().notifications) enablePush();
     });
 
     newSocket.on("disconnect", (reason) => {

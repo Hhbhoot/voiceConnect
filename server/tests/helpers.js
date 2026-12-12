@@ -40,9 +40,9 @@ export const signUp = (username, email = `${username}@example.com`) =>
   });
 
 // Connects with `account`'s token; `claimed` is the identity sent in "join".
-export const connect = async (account, claimed = account.user) => {
+export const connect = async (account, claimed = account.user, device) => {
   const socket = io(base, {
-    auth: { token: account.token },
+    auth: { token: account.token, ...device },
     forceNew: true,
     reconnection: false,
     transports: ["websocket"],

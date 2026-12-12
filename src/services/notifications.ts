@@ -1,4 +1,5 @@
 import { API_CONFIG } from "@/config/env";
+import { isPushActive } from "./push";
 import { getSettings } from "./settings";
 
 // Enhanced notification service for VoiceConnect with chat notifications
@@ -26,9 +27,16 @@ export class NotificationService {
     }
   }
 
-  // Allowed by the browser and switched on in Settings
+  // Allowed by the browser and switched on in Settings. In the background, the
+  // server's push notifications take over if this device receives them.
   private canNotify(): boolean {
-    return this.permission === "granted" && getSettings().notifications;
+    const handledByPush =
+      document.visibilityState === "hidden" && isPushActive();
+    return (
+      this.permission === "granted" &&
+      getSettings().notifications &&
+      !handledByPush
+    );
   }
 
   private setupVisibilityListener() {
@@ -76,12 +84,13 @@ export class NotificationService {
       const title = `💬 ${senderName}`;
       const options = {
         body: this.truncateMessage(message),
-        icon: senderAvatar || "/placeholder.svg",
-        tag: `chat-${senderName}`, // Replaces previous notifications from same sender
+        icon: senderAvatar || "/icon-192.png",
+        tag: `chat-${chatId}`, // One per sender; the server uses the same tag
         requireInteraction: false,
-        badge: senderAvatar || "/placeholder.svg",
+        badge: senderAvatar || "/icon-192.png",
         data: {
           type: "chat",
+          url: `/chat?user=${chatId}`,
           senderId: chatId,
           senderName,
           timestamp: Date.now(),
@@ -155,11 +164,12 @@ export class NotificationService {
       const title = `📞 Incoming call from ${callerName}`;
       const options = {
         body: "Click to answer the call",
-        icon: callerAvatar || "/placeholder.svg",
+        icon: callerAvatar || "/icon-192.png",
         tag: "voiceconnect-incoming-call",
         requireInteraction: true,
         data: {
           type: "call",
+          url: "/dashboard",
           callerName,
           timestamp: Date.now(),
         },
@@ -208,7 +218,7 @@ export class NotificationService {
 
       new Notification(`💬 ${count} new message${count > 1 ? "s" : ""}`, {
         body: `From ${senderText}`,
-        icon: "/placeholder.svg",
+        icon: "/icon-192.png",
         tag: "voiceconnect-missed-messages",
         requireInteraction: false,
         data: {
@@ -231,7 +241,7 @@ export class NotificationService {
 
       new Notification(`📞 Call ended`, {
         body: `Call with ${callerName} lasted ${durationText}`,
-        icon: "/placeholder.svg",
+        icon: "/icon-192.png",
         tag: "voiceconnect-call-ended",
         data: {
           type: "call_ended",
@@ -247,7 +257,7 @@ export class NotificationService {
     if (this.canNotify()) {
       new Notification(`📞 Missed call from ${callerName}`, {
         body: "You missed a call",
-        icon: "/placeholder.svg",
+        icon: "/icon-192.png",
         tag: "voiceconnect-missed-call",
         requireInteraction: true,
         data: {
@@ -266,7 +276,10 @@ export class NotificationService {
         registration
           .getNotifications({ tag: "voiceconnect-incoming-call" })
           .then((notifications) => {
-            notifications.forEach((notification) => notification.close());
+            notifications
+              // Keep "missed call", which uses the same tag
+              .filter((notification) => notification.data?.type === "call")
+              .forEach((notification) => notification.close());
           });
       });
     }

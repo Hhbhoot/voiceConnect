@@ -295,7 +295,6 @@ const ChatList = () => {
                               },
                             });
                           }}
-                          disabled={!chat.user.isOnline}
                         >
                           <Phone className="w-4 h-4" />
                         </Button>

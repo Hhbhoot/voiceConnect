@@ -32,11 +32,18 @@ import {
 import { useToast } from "@/components/ui/use-toast";
 import { authService, type User } from "@/services/auth";
 import { notificationService } from "@/services/notifications";
+import { disablePush, enablePush } from "@/services/push";
 import {
   getSettings,
   saveSettings,
   type Settings as AppSettings,
 } from "@/services/settings";
+
+// iPhones and iPads only allow notifications for apps on the home screen
+const needsInstall =
+  !("Notification" in window) &&
+  (/iPhone|iPad/.test(navigator.userAgent) ||
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 
 const Settings = () => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -61,7 +68,11 @@ const Settings = () => {
 
   const toggleNotifications = async (enabled: boolean) => {
     updateSettings({ notifications: enabled });
-    if (enabled && !(await notificationService.requestPermission())) {
+    if (!enabled) {
+      await disablePush();
+    } else if (await notificationService.requestPermission()) {
+      await enablePush();
+    } else {
       toast({
         title: "Notifications are blocked",
         description: "Allow notifications for this site in your browser.",
@@ -198,8 +209,15 @@ const Settings = () => {
               <div className="space-y-1">
                 <Label>Enable Notifications</Label>
                 <p className="text-sm text-gray-500">
-                  Get notified about incoming calls and messages
+                  Get notified about calls and messages, even when the app is
+                  closed
                 </p>
+                {needsInstall && (
+                  <p className="text-sm text-amber-700">
+                    On iPhone and iPad, first add this app to your home screen:
+                    tap Share, then Add to Home Screen.
+                  </p>
+                )}
               </div>
               <Switch
                 checked={settings.notifications}

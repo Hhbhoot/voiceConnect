@@ -10,6 +10,11 @@ export default (io, socket) => {
     syncPresence(io, socket.userId);
   });
 
+  // Whether the user can see the app in this tab
+  socket.on("visibility", (data) => {
+    socket.data.visible = data?.visible === true;
+  });
+
   // The user only goes offline when their last tab or device disconnects
   socket.on("disconnect", () => {
     removeSocket(socket.userId, socket.id);

@@ -1,97 +1,82 @@
 /// <reference lib="webworker" />
 
-const CACHE_NAME = "voiceconnect-v1";
-const urlsToCache = ["/", "/index.html", "/placeholder.svg"];
+// Shows notifications while the app is closed or in the background.
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(urlsToCache);
-    }),
-  );
+self.addEventListener("install", () => {
   self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
+  // Earlier versions stored files here that were never used
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_NAME) {
-            return caches.delete(cacheName);
-          }
-        }),
-      );
+    caches
+      .keys()
+      .then((names) => Promise.all(names.map((name) => caches.delete(name))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+// Sent by the server, see server/modules/push/push.service.js
+self.addEventListener("push", (event) => {
+  let message = {};
+  try {
+    message = event.data.json();
+  } catch {
+    // Browsers require a notification for every push, even an unreadable one
+  }
+
+  const isCall = message.type === "call";
+  event.waitUntil(
+    self.registration.showNotification(message.title || "VoiceConnect", {
+      body: message.body || "You have a new notification",
+      icon: "/icon-192.png",
+      tag: message.tag,
+      renotify: Boolean(message.tag) && !message.silent,
+      silent: Boolean(message.silent),
+      requireInteraction: isCall,
+      vibrate: isCall ? [500, 250, 500, 250, 500, 250, 500] : undefined,
+      data: { type: message.type, url: message.url },
     }),
   );
-  self.clients.claim();
 });
+
+// Opens a page of the app, in a tab that is already open if possible
+const openApp = async (url) => {
+  // Only pages of this app
+  const target = new URL(url || "/dashboard", self.location.origin);
+  if (target.origin !== self.location.origin) return;
+
+  const tabs = await self.clients.matchAll({
+    type: "window",
+    includeUncontrolled: true,
+  });
+  const tab = tabs.find((t) => t.visibilityState === "visible") || tabs[0];
+  if (tab) {
+    tab.postMessage({ type: "open", url: target.pathname + target.search });
+    await tab.focus();
+  } else {
+    await self.clients.openWindow(target.href);
+  }
+};
+
+const markAsRead = async ({ apiUrl, userId, senderId, token }) => {
+  if (!apiUrl || !userId || !senderId || !token) return;
+  try {
+    const response = await fetch(`${apiUrl}/chat/${userId}/${senderId}/read`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) throw new Error(`Status ${response.status}`);
+  } catch (error) {
+    console.error("Error marking messages as read:", error);
+  }
+};
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const data = event.notification.data || {};
 
-  if (event.action === "reply") {
-    // Focus window and navigate to chat
-    event.waitUntil(
-      self.clients
-        .matchAll({ type: "window", includeUncontrolled: true })
-        .then((clientList) => {
-          // Check if there's already a window open
-          for (const client of clientList) {
-            if (client.url && "focus" in client) {
-              // Ideally navigate to specific chat if we can pass data
-              // client.navigate('/chat?user=' + event.notification.data.senderId);
-              return client.focus();
-            }
-          }
-          // If no window open, open new one
-          if (self.clients.openWindow) {
-            return self.clients.openWindow("/");
-          }
-        }),
-    );
-  } else if (event.action === "mark_read") {
-    // Send request to server to mark as read
-    const { apiUrl, userId, senderId, token } = event.notification.data;
-
-    if (apiUrl && userId && senderId && token) {
-      const markReadUrl = `${apiUrl}/chat/${userId}/${senderId}/read`;
-
-      event.waitUntil(
-        fetch(markReadUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-        })
-          .then((response) => {
-            if (!response.ok) {
-              console.error("Failed to mark as read via SW");
-            }
-          })
-          .catch((error) => {
-            console.error("Error marking as read via SW:", error);
-          }),
-      );
-    } else {
-      console.error("Missing data for mark as read action");
-    }
-  } else {
-    // Default click - focus window
-    event.waitUntil(
-      self.clients
-        .matchAll({ type: "window", includeUncontrolled: true })
-        .then((clientList) => {
-          for (const client of clientList) {
-            if (client.url && "focus" in client) {
-              return client.focus();
-            }
-          }
-          if (self.clients.openWindow) {
-            return self.clients.openWindow("/");
-          }
-        }),
-    );
-  }
+  event.waitUntil(
+    event.action === "mark_read" ? markAsRead(data) : openApp(data.url),
+  );
 });
