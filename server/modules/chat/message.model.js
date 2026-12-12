@@ -203,6 +203,18 @@ messageSchema.statics.getRecentConversations = async function (
         from: "users",
         localField: "_id",
         foreignField: "_id",
+        // Aggregation bypasses User.toJSON, so list public fields explicitly
+        pipeline: [
+          {
+            $project: {
+              id: "$_id",
+              username: 1,
+              avatar: 1,
+              isOnline: 1,
+              lastSeen: 1,
+            },
+          },
+        ],
         as: "user",
       },
     },

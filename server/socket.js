@@ -1,5 +1,6 @@
 import { Server } from "socket.io";
 import jwt from "jsonwebtoken";
+import User from "./modules/user/user.model.js";
 import userSocketHandler from "./modules/user/user.socket.js";
 import chatSocketHandler from "./modules/chat/chat.socket.js";
 import callSocketHandler from "./modules/call/call.socket.js";
@@ -17,14 +18,21 @@ export const InitializeSocket = (server) => {
     },
   });
 
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const token = socket.handshake.auth.token;
     if (!token) {
       return next(new Error("Authentication error"));
     }
     try {
       const decodedToken = jwt.verify(token, process.env.JWT_SECRET);
-      socket.userId = decodedToken.id;
+      const user = await User.findById(decodedToken.id);
+      if (!user) {
+        return next(new Error("Authentication error"));
+      }
+      // The only source of identity for this socket. Event handlers must never
+      // take the current user's ID from the event payload.
+      socket.userId = user.id;
+      socket.username = user.username;
       next();
     } catch (error) {
       next(new Error("Authentication error"));

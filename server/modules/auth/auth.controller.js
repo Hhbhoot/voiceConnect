@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import { ZodError } from "zod";
 import User from "../user/user.model.js";
 import { loginSchema, registerSchema } from "./auth.schema.js";
 
@@ -23,9 +24,6 @@ export const login = async (req, res) => {
       return res.status(401).json({ error: "Invalid email or password" });
     }
 
-    // Set user as online
-    await user.setOnline();
-
     console.log(`✅ User logged in: ${email} (${user._id})`);
 
     const generateJWT = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
@@ -37,6 +35,9 @@ export const login = async (req, res) => {
       token: generateJWT,
     });
   } catch (error) {
+    if (error instanceof ZodError) {
+      return res.status(400).json({ error: error.issues[0].message });
+    }
     console.error("Login error:", error);
     res.status(500).json({ error: "Login failed" });
   }
@@ -82,9 +83,6 @@ export const register = async (req, res) => {
 
     await user.save();
 
-    // Set user as online
-    await user.setOnline();
-
     console.log(`✅ New user registered: ${email} (${user._id})`);
 
     const generateJWT = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
@@ -96,6 +94,9 @@ export const register = async (req, res) => {
       token: generateJWT,
     });
   } catch (error) {
+    if (error instanceof ZodError) {
+      return res.status(400).json({ error: error.issues[0].message });
+    }
     console.error("Registration error:", error);
     if (error.code === 11000) {
       return res.status(400).json({ error: "Email already exists" });

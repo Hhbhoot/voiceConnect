@@ -101,12 +101,15 @@ export const IncomingCallProvider: React.FC<IncomingCallProviderProps> = ({
       socket.on("incoming-call", handleIncomingCall);
       socket.on("call-rejected", handleCallRejected);
       socket.on("call-ended", handleCallEnded);
+      // Without a connection we would not hear that the caller gave up
+      socket.on("disconnect", handleCallEnded);
 
       // Cleanup on unmount or socket change
       return () => {
         socket.off("incoming-call", handleIncomingCall);
         socket.off("call-rejected", handleCallRejected);
         socket.off("call-ended", handleCallEnded);
+        socket.off("disconnect", handleCallEnded);
       };
     }
   }, [socket, toast]);

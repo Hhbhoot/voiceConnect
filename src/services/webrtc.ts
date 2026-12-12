@@ -1,24 +1,38 @@
 import { socketService } from "./socket";
-import { WEBRTC_CONFIG } from "@/config/env";
+import { API_CONFIG, DEFAULT_ICE_SERVERS } from "@/config/env";
+import { authFetch } from "./auth";
 
 export class WebRTCService {
   private peerConnection: RTCPeerConnection | null = null;
   private localStream: MediaStream | null = null;
   private remoteStream: MediaStream | null = null;
-  private targetUserId: string | null = null;
   private isVideoCall: boolean = false;
+  // Candidates found before the offer/answer was sent. The server drops
+  // candidates that do not belong to a call yet. null once sending is allowed.
+  private unsentCandidates: RTCIceCandidate[] | null = [];
+  // Candidates received before the other side's description was applied
+  private unappliedCandidates: RTCIceCandidateInit[] = [];
 
-  private readonly configuration: RTCConfiguration = WEBRTC_CONFIG;
-
-  async initializePeerConnection(targetUserId: string) {
-    this.targetUserId = targetUserId;
-    this.peerConnection = new RTCPeerConnection(this.configuration);
+  async initializePeerConnection(onConnectionFailed: () => void) {
+    const iceServers = await this.loadIceServers();
+    this.peerConnection = new RTCPeerConnection({ iceServers });
     this.remoteStream = new MediaStream();
+    this.unsentCandidates = [];
+    this.unappliedCandidates = [];
 
     // Handle ICE candidates
     this.peerConnection.onicecandidate = (event) => {
-      if (event.candidate && this.targetUserId) {
-        socketService.sendIceCandidate(this.targetUserId, event.candidate);
+      if (!event.candidate) return;
+      if (this.unsentCandidates) {
+        this.unsentCandidates.push(event.candidate);
+      } else {
+        this.sendCandidate(event.candidate);
+      }
+    };
+
+    this.peerConnection.onconnectionstatechange = () => {
+      if (this.peerConnection?.connectionState === "failed") {
+        onConnectionFailed();
       }
     };
 
@@ -30,6 +44,42 @@ export class WebRTCService {
     };
 
     return this.peerConnection;
+  }
+
+  private async loadIceServers(): Promise<RTCIceServer[]> {
+    try {
+      const response = await authFetch(
+        `${API_CONFIG.BASE_URL}/calls/ice-servers`,
+      );
+      if (!response.ok) throw new Error(`Status ${response.status}`);
+      return (await response.json()).iceServers;
+    } catch (error) {
+      console.error("Could not load ICE servers, using defaults:", error);
+      return DEFAULT_ICE_SERVERS;
+    }
+  }
+
+  private sendCandidate(candidate: RTCIceCandidate) {
+    socketService.getSocket()?.emit("ice-candidate", { candidate });
+  }
+
+  // Call this right after sending the offer or answer
+  startSendingCandidates() {
+    const candidates = this.unsentCandidates ?? [];
+    this.unsentCandidates = null;
+    candidates.forEach((candidate) => this.sendCandidate(candidate));
+  }
+
+  private async applyRemoteDescription(description: RTCSessionDescriptionInit) {
+    await this.peerConnection!.setRemoteDescription(description);
+    const candidates = this.unappliedCandidates;
+    this.unappliedCandidates = [];
+    for (const candidate of candidates) {
+      // One unusable candidate must not stop the call
+      await this.peerConnection
+        ?.addIceCandidate(candidate)
+        .catch((error) => console.error("Ignored ICE candidate:", error));
+    }
   }
 
   async getUserMedia(audioOnly: boolean = true) {
@@ -73,7 +123,7 @@ export class WebRTCService {
     if (!this.peerConnection)
       throw new Error("Peer connection not initialized");
 
-    await this.peerConnection.setRemoteDescription(offer);
+    await this.applyRemoteDescription(offer);
     const answer = await this.peerConnection.createAnswer();
     await this.peerConnection.setLocalDescription(answer);
     return answer;
@@ -82,12 +132,14 @@ export class WebRTCService {
   async handleAnswer(answer: RTCSessionDescriptionInit) {
     if (!this.peerConnection)
       throw new Error("Peer connection not initialized");
-    await this.peerConnection.setRemoteDescription(answer);
+    await this.applyRemoteDescription(answer);
   }
 
-  async handleIceCandidate(candidate: RTCIceCandidate) {
-    if (!this.peerConnection)
-      throw new Error("Peer connection not initialized");
+  async handleIceCandidate(candidate: RTCIceCandidateInit) {
+    if (!this.peerConnection?.remoteDescription) {
+      this.unappliedCandidates.push(candidate);
+      return;
+    }
     await this.peerConnection.addIceCandidate(candidate);
   }
 
@@ -183,7 +235,8 @@ export class WebRTCService {
 
     // Clear remote stream
     this.remoteStream = null;
-    this.targetUserId = null;
+    this.unsentCandidates = [];
+    this.unappliedCandidates = [];
   }
 }
 

@@ -15,31 +15,32 @@ const frontendProtocol = window.location.protocol;
 // This simplifies development setup - we can enable HTTPS later for network testing
 const backendProtocol = "http:"; // Use HTTP for development simplicity
 
-// Check for environment variable (for production/Vercel)
-const envBackendUrl = import.meta.env.VITE_BACKEND_URL;
+// Backend address for production builds, e.g. https://api.example.com
+// (VITE_API_URL is the older name and still works)
+const envBackendUrl = (
+  import.meta.env.VITE_BACKEND_URL ||
+  import.meta.env.VITE_API_URL ||
+  ""
+)
+  .replace(/\/+$/, "")
+  .replace(/\/api$/, "");
 
-// Backend server configuration
+if (import.meta.env.PROD && !envBackendUrl) {
+  console.error("VITE_BACKEND_URL was not set when this app was built.");
+}
+
+const backendUrl = envBackendUrl || `${backendProtocol}//${currentHost}:3001`;
+
+// Backend server configuration. Use this for every request to the backend.
 export const API_CONFIG = {
-  // Prioritize environment variable if it exists
-  BASE_URL: envBackendUrl
-    ? `${envBackendUrl}/api`
-    : `${backendProtocol}//${currentHost}:3001/api`,
-
-  SOCKET_URL: envBackendUrl
-    ? envBackendUrl
-    : `${backendProtocol}//${currentHost}:3001`,
+  BASE_URL: `${backendUrl}/api`,
+  SOCKET_URL: backendUrl,
 };
 
-// WebRTC configuration with better STUN/TURN servers
-export const WEBRTC_CONFIG = {
-  iceServers: [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-    { urls: "stun:stun2.l.google.com:19302" },
-    { urls: "stun:stun3.l.google.com:19302" },
-    { urls: "stun:stun4.l.google.com:19302" },
-  ],
-};
+// Used for calls if the backend's list of ICE servers cannot be loaded
+export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
+  { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
+];
 
 // Development helpers
 export const DEV_INFO = {

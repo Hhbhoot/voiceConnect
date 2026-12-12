@@ -27,7 +27,9 @@ const userSchema = new mongoose.Schema(
       sparse: true, // Allow null/undefined values
       lowercase: true,
       match: [
-        /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/,
+        // Deliberately simple: no nested quantifiers, which can hang the
+        // server on crafted input. Strict checks live in auth.schema.js.
+        /^[^\s@]+@[^\s@]+$/,
         "Please enter a valid email",
       ],
     },
@@ -113,20 +115,12 @@ userSchema.virtual("profile").get(function () {
 });
 
 // Hash password before saving
-userSchema.pre("save", async function (next) {
-  const user = this;
-
+userSchema.pre("save", async function () {
   // Only hash the password if it has been modified (or is new)
-  if (!user.isModified("password")) return next();
+  if (!this.isModified("password")) return;
 
-  try {
-    // Hash password with cost of 12
-    const hashedPassword = await bcrypt.hash(user.password, 12);
-    user.password = hashedPassword;
-    next();
-  } catch (error) {
-    next(error);
-  }
+  // Hash password with cost of 12
+  this.password = await bcrypt.hash(this.password, 12);
 });
 
 // Methods
@@ -175,27 +169,14 @@ userSchema.methods.updateActivity = async function (type) {
   await this.save();
 };
 
-userSchema.methods.setOnline = async function (socketId = null) {
-  this.isOnline = true;
-  this.lastSeen = new Date();
-  this.socketId = socketId;
-  await this.save();
-};
-
-userSchema.methods.setOffline = async function () {
-  this.isOnline = false;
-  this.lastSeen = new Date();
-  this.socketId = null;
-  await this.save();
-};
-
 // Static methods
 userSchema.statics.findByUsername = function (username) {
   return this.findOne({ username: new RegExp(`^${username}$`, "i") });
 };
 
 userSchema.statics.findByEmail = function (email) {
-  return this.findOne({ email: new RegExp(`^${email}$`, "i") });
+  // Emails are stored lowercase, so an exact match is case-insensitive
+  return this.findOne({ email: email.toLowerCase() });
 };
 
 userSchema.statics.getOnlineUsers = function () {

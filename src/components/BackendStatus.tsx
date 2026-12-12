@@ -15,13 +15,10 @@ const BackendStatus = () => {
     setLastCheck(new Date());
 
     try {
-      const response = await fetch(
-        `${API_CONFIG.BASE_URL.replace("/api", "")}`,
-        {
-          method: "GET",
-          timeout: 5000,
-        } as RequestInit,
-      );
+      const response = await fetch(API_CONFIG.SOCKET_URL, {
+        method: "GET",
+        timeout: 5000,
+      } as RequestInit);
 
       if (response.ok) {
         setStatus("online");

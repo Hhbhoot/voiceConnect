@@ -18,7 +18,8 @@ import {
   Mic,
   AlertCircle,
 } from "lucide-react";
-import { authService, type User } from "@/services/auth";
+import { API_CONFIG } from "@/config/env";
+import { authFetch, authService, type User } from "@/services/auth";
 import { useToast } from "@/components/ui/use-toast";
 
 interface CallRecord {
@@ -71,8 +72,9 @@ const History = () => {
     try {
       setIsLoading(true);
       setError(null);
-      const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
-      const response = await fetch(`${API_URL}/api/calls/${userId}`);
+      const response = await authFetch(
+        `${API_CONFIG.BASE_URL}/calls/${userId}`,
+      );
 
       if (!response.ok) {
         throw new Error(`Failed to fetch call history: ${response.status}`);

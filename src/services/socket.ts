@@ -75,27 +75,6 @@ class SocketService {
   getSocket() {
     return this.socket;
   }
-
-  // Call methods
-  callUser(targetUserId: string, offer: RTCSessionDescriptionInit) {
-    this.socket?.emit("call-user", { targetUserId, offer });
-  }
-
-  answerCall(targetUserId: string, answer: RTCSessionDescriptionInit) {
-    this.socket?.emit("answer-call", { targetUserId, answer });
-  }
-
-  sendIceCandidate(targetUserId: string, candidate: RTCIceCandidate) {
-    this.socket?.emit("ice-candidate", { targetUserId, candidate });
-  }
-
-  endCall(targetUserId: string, duration: number) {
-    this.socket?.emit("end-call", { targetUserId, duration });
-  }
-
-  rejectCall(targetUserId: string) {
-    this.socket?.emit("reject-call", { targetUserId });
-  }
 }
 
 export const socketService = new SocketService();

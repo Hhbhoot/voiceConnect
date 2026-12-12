@@ -1,5 +1,5 @@
 import { API_CONFIG } from "@/config/env";
-import { authService } from "./auth";
+import { authFetch, authService } from "./auth";
 
 interface Message {
   id: string;
@@ -32,23 +32,12 @@ export interface Conversation {
 }
 
 class ChatService {
-  private getHeaders() {
-    const token = localStorage.getItem("token");
-    return {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    };
-  }
-
   async getConversations(): Promise<Conversation[]> {
     const user = authService.getCurrentUser();
     if (!user) throw new Error("No user logged in");
 
-    const response = await fetch(
+    const response = await authFetch(
       `${API_CONFIG.BASE_URL}/conversations/${user.id}`,
-      {
-        headers: this.getHeaders(),
-      },
     );
 
     if (!response.ok) {
@@ -62,10 +51,10 @@ class ChatService {
     const user = authService.getCurrentUser();
     if (!user) return;
 
-    await fetch(`${API_CONFIG.BASE_URL}/chat/${user.id}/${partnerId}/read`, {
-      method: "POST",
-      headers: this.getHeaders(),
-    });
+    await authFetch(
+      `${API_CONFIG.BASE_URL}/chat/${user.id}/${partnerId}/read`,
+      { method: "POST" },
+    );
   }
 }
 
