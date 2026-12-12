@@ -71,6 +71,8 @@ export const waitForEvent = async (socket, name) => {
   assert.fail(`timed out waiting for "${name}"`);
 };
 
+export const getDatabaseUrl = () => mongo.getUri("voiceconnect-test");
+
 export const startServer = async (env = {}) => {
   mongo = await MongoMemoryServer.create();
   const port = await freePort();
@@ -82,7 +84,7 @@ export const startServer = async (env = {}) => {
       PORT: String(port),
       JWT_SECRET,
       TRUST_PROXY_HOPS: "1", // lets tests choose a client IP
-      MONGODB_URI: mongo.getUri("voiceconnect-test"),
+      MONGODB_URI: getDatabaseUrl(),
       ...env,
     },
     stdio: "ignore",

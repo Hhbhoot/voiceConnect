@@ -16,6 +16,20 @@ const userSchema = new mongoose.Schema(
       required: [true, "Password is required"],
       minlength: [6, "Password must be at least 6 characters"],
     },
+    // Increased to make all login tokens handed out before invalid
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
+    // Set while a "forgot password" link is valid
+    passwordReset: {
+      type: {
+        tokenHash: String,
+        requestedAt: Date,
+        expiresAt: Date,
+      },
+      select: false,
+    },
     gender: {
       type: String,
       required: [true, "Gender is required"],
@@ -98,6 +112,7 @@ userSchema.index({ username: 1 });
 userSchema.index({ email: 1 });
 userSchema.index({ isOnline: 1 });
 userSchema.index({ lastSeen: -1 });
+userSchema.index({ "passwordReset.tokenHash": 1 }, { sparse: true });
 
 // Virtual for user's full profile
 userSchema.virtual("profile").get(function () {
@@ -134,6 +149,8 @@ userSchema.methods.toJSON = function () {
 
   // Remove sensitive data
   delete userObject.password;
+  delete userObject.passwordReset;
+  delete userObject.tokenVersion;
   delete userObject.socketId;
   delete userObject.__v;
 

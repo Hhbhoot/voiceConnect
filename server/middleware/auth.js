@@ -1,17 +1,10 @@
-import jwt from "jsonwebtoken";
-import User from "../modules/user/user.model.js";
+import { getUserFromToken } from "../modules/auth/token.js";
 import { isValidId } from "../modules/shared/validate.js";
 
 export const verifyToken = async (req, res, next) => {
   try {
     const token = req.headers.authorization?.split(" ")[1];
-    if (!token) {
-      return res.status(401).json({ error: "Unauthorized" });
-    }
-
-    const decodedToken = jwt.verify(token, process.env.JWT_SECRET);
-    const user = await User.findById(decodedToken.id);
-
+    const user = token && (await getUserFromToken(token));
     if (!user) {
       return res.status(401).json({ error: "Unauthorized" });
     }
@@ -19,7 +12,9 @@ export const verifyToken = async (req, res, next) => {
     req.user = user;
     next();
   } catch (error) {
-    return res.status(401).json({ error: "Unauthorized" });
+    // Not 401: the app would sign the user out
+    console.error("Authentication error:", error);
+    res.status(503).json({ error: "Please try again later" });
   }
 };
 
