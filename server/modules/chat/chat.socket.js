@@ -11,7 +11,6 @@ export default (io, socket) => {
       const userId = socket.userId;
       const roomId = chatRoomId(userId, chatPartnerId);
       socket.join(roomId);
-      console.log(`💬 User ${socket.username} joined chat room: ${roomId}`);
 
       // Mark messages as delivered
       await Message.updateMany(
@@ -47,7 +46,6 @@ export default (io, socket) => {
       if (!isValidId(chatPartnerId)) return;
       const roomId = chatRoomId(socket.userId, chatPartnerId);
       socket.leave(roomId);
-      console.log(`👋 User ${socket.username} left chat room: ${roomId}`);
     } catch (error) {
       console.error("Leave chat error:", error);
     }
@@ -107,10 +105,6 @@ export default (io, socket) => {
 
       const roomId = chatRoomId(socket.userId, recipientId);
 
-      console.log(
-        `💬 ${message.type === "image" ? "Image" : "Message"} from ${socket.username} to ${newMessage.recipient.username}: ${message.content}`,
-      );
-
       // Send to all users in the chat room
       const messageResponse = {
         id: newMessage.id || newMessage._id,
@@ -163,8 +157,6 @@ export default (io, socket) => {
       // Users can only mark messages sent to themselves as read
       const recipientId = socket.userId;
 
-      console.log(`📖 Marking messages as read: ${senderId} -> ${recipientId}`);
-
       // Mark messages as read in database
       await Message.updateMany(
         {
@@ -178,10 +170,6 @@ export default (io, socket) => {
             readAt: new Date(),
           },
         },
-      );
-
-      console.log(
-        `📖 Messages marked as read for conversation: ${senderId} <-> ${recipientId}`,
       );
 
       // Notify both users that messages have been read

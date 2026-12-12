@@ -9,7 +9,6 @@ class SocketService {
   connect(userData: { id: string; username: string; avatar: string }) {
     // Don't create new connection if already connecting/connected
     if (this.isConnecting || (this.socket && this.socket.connected)) {
-      console.log("🔄 Socket already exists and is connected/connecting");
       return this.socket!;
     }
 
@@ -17,11 +16,8 @@ class SocketService {
 
     // Disconnect existing connection if any
     if (this.socket) {
-      console.log("🔌 Disconnecting existing socket before creating new one");
       this.socket.disconnect();
     }
-
-    console.log("🔌 Connecting to Socket.io server:", this.url);
 
     this.socket = io(this.url, {
       transports: ["websocket", "polling"], // Allow both transports
@@ -39,7 +35,6 @@ class SocketService {
 
     this.socket.on("connect", () => {
       this.isConnecting = false;
-      console.log("✅ Connected to server with ID:", this.socket?.id);
       this.socket?.emit("join", userData);
     });
 
@@ -48,13 +43,8 @@ class SocketService {
       console.error("❌ Socket connection error:", error);
     });
 
-    this.socket.on("disconnect", (reason) => {
+    this.socket.on("disconnect", () => {
       this.isConnecting = false;
-      console.log("🔌 Disconnected from server:", reason);
-    });
-
-    this.socket.on("reconnect", (attemptNumber) => {
-      console.log("🔄 Reconnected after", attemptNumber, "attempts");
     });
 
     this.socket.on("reconnect_error", (error) => {

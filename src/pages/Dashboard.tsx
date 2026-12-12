@@ -54,17 +54,13 @@ const Dashboard = () => {
   // Setup socket event listeners when socket is available
   useEffect(() => {
     if (socket && isConnected) {
-      console.log("🔌 Setting up Dashboard socket listeners");
-
       const handleUserOnline = (userData: User) => {
-        console.log("👋 User came online:", userData.username);
         setUsers((prev) =>
           prev.map((u) => (u.id === userData.id ? { ...u, online: true } : u)),
         );
       };
 
       const handleUserOffline = (userData: { id: string }) => {
-        console.log("👋 User went offline:", userData.id);
         setUsers((prev) =>
           prev.map((u) => (u.id === userData.id ? { ...u, online: false } : u)),
         );
@@ -74,7 +70,6 @@ const Dashboard = () => {
       socket.on("user-offline", handleUserOffline);
 
       return () => {
-        console.log("🧹 Cleaning up Dashboard socket listeners");
         socket.off("user-online", handleUserOnline);
         socket.off("user-offline", handleUserOffline);
       };

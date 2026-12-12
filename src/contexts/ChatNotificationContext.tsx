@@ -61,11 +61,6 @@ export const ChatNotificationProvider: React.FC<
 
   useEffect(() => {
     if (socket && currentUser) {
-      console.log(
-        "🔔 Setting up chat notification listeners for",
-        currentUser.username,
-      );
-
       const handleNewMessage = (messageData: {
         id: string;
         senderId: string;
@@ -74,14 +69,8 @@ export const ChatNotificationProvider: React.FC<
         timestamp: string;
         type: string;
       }) => {
-        console.log(
-          "🔔 Message received in notification context:",
-          messageData,
-        );
-
         // Don't count messages from current user
         if (messageData.senderId === currentUser.id) {
-          console.log("🔔 Ignoring own message");
           return;
         }
 
@@ -89,32 +78,16 @@ export const ChatNotificationProvider: React.FC<
         const isAppVisible = document.visibilityState === "visible";
         const isOnChatPage = location.pathname === "/chat";
 
-        console.log("🔔 Notification context:", {
-          isCurrentChat,
-          isAppVisible,
-          isOnChatPage,
-          currentChatUser,
-          senderId: messageData.senderId,
-        });
-
         // Always update unread count first
         setUnreadMessages((prev) => {
           const newMap = new Map(prev);
           const currentCount = newMap.get(messageData.senderId) || 0;
           newMap.set(messageData.senderId, currentCount + 1);
-          console.log(
-            "🔔 Updated unread count for",
-            messageData.senderName,
-            ":",
-            currentCount + 1,
-          );
           return newMap;
         });
 
         // Show notification if user is not actively chatting with sender
         if (!isCurrentChat || !isAppVisible || !isOnChatPage) {
-          console.log("🔔 Showing notification for", messageData.senderName);
-
           // Show browser notification
           notificationService.showChatMessageNotification(
             messageData.senderName,
@@ -161,8 +134,6 @@ export const ChatNotificationProvider: React.FC<
               ),
             });
           }
-        } else {
-          console.log("🔔 Not showing notification - user is in current chat");
         }
       };
 
@@ -170,7 +141,7 @@ export const ChatNotificationProvider: React.FC<
       socket.on("message", handleNewMessage);
 
       // Listen for typing indicators (optional: could show subtle notifications)
-      socket.on("typing", (data: { userId: string; userName: string }) => {
+      const handleTyping = (data: { userId: string; userName: string }) => {
         // Only show typing notification if not in current chat
         if (data.userId !== currentChatUser && location.pathname !== "/chat") {
           toast({
@@ -179,12 +150,12 @@ export const ChatNotificationProvider: React.FC<
             duration: 2000,
           });
         }
-      });
+      };
+      socket.on("typing", handleTyping);
 
       return () => {
-        console.log("🔔 Cleaning up chat notification listeners");
         socket.off("message", handleNewMessage);
-        socket.off("typing");
+        socket.off("typing", handleTyping);
       };
     }
   }, [socket, currentUser, currentChatUser, location, toast]);

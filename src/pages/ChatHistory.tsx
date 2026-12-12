@@ -71,7 +71,6 @@ const ChatHistory = () => {
     if (!socket || !currentUser) return;
 
     const handleMessage = (message: any) => {
-      console.log("Message received in ChatHistory:", message);
       setConversations((prevConversations) =>
         prevConversations.map((conversation) => {
           // Identify conversation by matching the user's ID (partner ID)
@@ -111,7 +110,6 @@ const ChatHistory = () => {
       conversationId: string;
       userId: string;
     }) => {
-      console.log("Messages read event:", data);
       // Only clear unread count if WE (currentUser) read the messages
       if (data.userId === currentUser.id) {
         setConversations((prev) =>

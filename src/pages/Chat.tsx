@@ -81,7 +81,6 @@ const Chat = () => {
 
     // Load chat history when component mounts
     loadChatHistory(user.id, chatUser.id);
-    console.log("📚 Loaded chat history", user, chatUser);
 
     // Reset refs when chat user changes
     return () => {
@@ -99,8 +98,6 @@ const Chat = () => {
       chatUser &&
       !listenersSetupRef.current
     ) {
-      console.log("🔌 Setting up chat socket listeners for", chatUser.username);
-
       listenersSetupRef.current = true;
 
       // Join chat room only once
@@ -133,8 +130,6 @@ const Chat = () => {
       socket.on("user-offline", handleUserOffline);
 
       return () => {
-        console.log("🧹 Cleaning up chat socket listeners");
-
         // Leave the chat room
         if (socket && currentUser && chatUser) {
           socket.emit("leave-chat", {
@@ -158,7 +153,6 @@ const Chat = () => {
   useEffect(() => {
     scrollToBottom();
   }, [messages]);
-  console.log(chatUser, currentUser);
 
   const loadChatHistory = async (userId: string, partnerId: string) => {
     try {
@@ -168,7 +162,6 @@ const Chat = () => {
       );
       if (response.ok) {
         const history = await response.json();
-        console.log("📚 Loaded chat history:", history.length, "messages");
         const formattedMessages = history.map((msg: any) => ({
           id: msg.id,
           senderId: msg.sender.id,
@@ -182,7 +175,6 @@ const Chat = () => {
           duration: msg.type === "voice" ? msg.attachment?.duration : undefined,
         }));
         setMessages(formattedMessages);
-        console.log("📚 Loaded chat history:", formattedMessages);
       } else {
         console.warn("Failed to load chat history:", response.status);
       }
@@ -199,14 +191,6 @@ const Chat = () => {
   };
 
   const handleChatHistory = (history: any[]) => {
-    // Only log if there are actually messages to avoid spam
-    if (history.length > 0) {
-      console.log(
-        "📚 Received chat history from socket:",
-        history.length,
-        "messages",
-      );
-    }
     const formattedMessages = history.map((msg: any) => ({
       id: msg.id,
       senderId: msg.sender.id,
@@ -229,8 +213,6 @@ const Chat = () => {
       if (messageExists) {
         return prev;
       }
-      // Only log when actually adding a new message
-      console.log("💬 New message received:", message.content);
       return [...prev, message];
     });
   };
@@ -274,7 +256,6 @@ const Chat = () => {
       !chatUser ||
       !isConnected
     ) {
-      console.log("❌ Cannot send message - missing requirements");
       return;
     }
 
@@ -282,8 +263,6 @@ const Chat = () => {
       content: newMessage.trim(),
       type: "text",
     };
-
-    console.log("📤 Sending message:", message);
 
     // Send to server - don't add to local state immediately
     // The server will echo it back and we'll add it via handleNewMessage
@@ -298,7 +277,6 @@ const Chat = () => {
 
   const sendImage = (imageUrl: string, publicId: string, caption?: string) => {
     if (!socket || !currentUser || !chatUser || !isConnected) {
-      console.log("❌ Cannot send image - missing requirements");
       return;
     }
 
@@ -309,8 +287,6 @@ const Chat = () => {
       publicId,
       caption,
     };
-
-    console.log("📤 Sending image:", message);
 
     // Send to server
     socket.emit("send-message", {
@@ -323,7 +299,6 @@ const Chat = () => {
 
   const sendVoiceMessage = async (audioBlob: Blob, duration: number) => {
     if (!socket || !currentUser || !chatUser || !isConnected) {
-      console.log("❌ Cannot send voice message - missing requirements");
       return;
     }
 
@@ -352,8 +327,6 @@ const Chat = () => {
         audioUrl: result.audioUrl,
         duration,
       };
-
-      console.log("📤 Sending voice message:", message);
 
       // Send to server
       socket.emit("send-message", {

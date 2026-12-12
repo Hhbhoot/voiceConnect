@@ -69,6 +69,8 @@ const callSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    // Users who cleared this call from their own history
+    hiddenFor: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
   },
   {
     timestamps: true,
@@ -114,6 +116,7 @@ callSchema.methods.toJSON = function () {
     delete callObject.recipient._id;
   }
 
+  delete callObject.hiddenFor;
   delete callObject.__v;
   return callObject;
 };
@@ -164,6 +167,7 @@ callSchema.statics.getUserCallHistory = function (userId, options = {}) {
 
   let query = {
     $or: [{ caller: userId }, { recipient: userId }],
+    hiddenFor: { $ne: userId },
   };
 
   if (status) {
@@ -178,9 +182,18 @@ callSchema.statics.getUserCallHistory = function (userId, options = {}) {
     .skip(skip);
 };
 
+callSchema.statics.clearHistoryFor = function (userId) {
+  return this.updateMany(
+    { $or: [{ caller: userId }, { recipient: userId }] },
+    { $addToSet: { hiddenFor: userId } },
+  );
+};
+
 callSchema.statics.getCallStats = async function (userId, timeframe = "all") {
+  // Unlike find(), aggregate() does not convert string ids
+  const id = new mongoose.Types.ObjectId(userId);
   let matchCondition = {
-    $or: [{ caller: userId }, { recipient: userId }],
+    $or: [{ caller: id }, { recipient: id }],
   };
 
   // Add time filtering
@@ -212,7 +225,8 @@ callSchema.statics.getCallStats = async function (userId, timeframe = "all") {
         _id: null,
         totalCalls: { $sum: 1 },
         answeredCalls: {
-          $sum: { $cond: [{ $eq: ["$status", "answered"] }, 1, 0] },
+          // Finished calls have the status "ended"
+          $sum: { $cond: [{ $gt: ["$answeredAt", null] }, 1, 0] },
         },
         missedCalls: {
           $sum: { $cond: [{ $eq: ["$status", "missed"] }, 1, 0] },
@@ -221,7 +235,11 @@ callSchema.statics.getCallStats = async function (userId, timeframe = "all") {
           $sum: { $cond: [{ $eq: ["$status", "rejected"] }, 1, 0] },
         },
         totalDuration: { $sum: "$duration" },
-        averageDuration: { $avg: "$duration" },
+        averageDuration: {
+          $avg: {
+            $cond: [{ $gt: ["$answeredAt", null] }, "$duration", null],
+          },
+        },
       },
     },
   ]);
