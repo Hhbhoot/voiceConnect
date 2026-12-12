@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { socketService } from "@/services/socket";
 import { authService, type User } from "@/services/auth";
-import { useToast } from "@/components/ui/use-toast";
 import { enablePush } from "@/services/push";
 import { getSettings } from "@/services/settings";
 import { Socket } from "socket.io-client";
@@ -31,7 +30,6 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
   const [socket, setSocket] = useState<Socket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
-  const { toast } = useToast();
 
   const connectSocket = (user: User) => {
     // Prevent multiple connections for the same user
@@ -48,48 +46,19 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
       setIsConnected(true);
       setIsConnecting(false);
 
-      toast({
-        title: "🔗 Connected",
-        description: "Connected to VoiceConnect server",
-      });
-
       // Refreshes the subscription; the dashboard asks for the permission
       if (getSettings().notifications) enablePush();
     });
 
-    newSocket.on("disconnect", (reason) => {
+    newSocket.on("disconnect", () => {
       setIsConnected(false);
       setIsConnecting(false);
-
-      // Only show error if it's an unexpected disconnect
-      if (reason !== "io client disconnect") {
-        toast({
-          title: "⚠️ Disconnected",
-          description: "Connection to server lost",
-          variant: "destructive",
-        });
-      }
     });
 
     newSocket.on("connect_error", (error) => {
       setIsConnected(false);
       setIsConnecting(false);
       console.error("🔴 Socket connection error:", error);
-      toast({
-        title: "Connection Error",
-        description:
-          "Cannot connect to server. Please check if the backend is running.",
-        variant: "destructive",
-      });
-    });
-
-    newSocket.on("reconnect", (attemptNumber) => {
-      setIsConnected(true);
-      setIsConnecting(false);
-      toast({
-        title: "🔗 Reconnected",
-        description: "Connection restored",
-      });
     });
 
     setSocket(newSocket);

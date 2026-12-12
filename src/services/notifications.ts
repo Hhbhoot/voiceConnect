@@ -81,7 +81,7 @@ export class NotificationService {
       (document.visibilityState === "hidden" ||
         this.shouldShowChatNotification(chatId))
     ) {
-      const title = `💬 ${senderName}`;
+      const title = senderName;
       const options = {
         body: this.truncateMessage(message),
         icon: senderAvatar || "/icon-192.png",
@@ -161,7 +161,7 @@ export class NotificationService {
     callerAvatar?: string,
   ) {
     if (this.canNotify()) {
-      const title = `📞 Incoming call from ${callerName}`;
+      const title = `${callerName} is calling`;
       const options = {
         body: "Click to answer the call",
         icon: callerAvatar || "/icon-192.png",

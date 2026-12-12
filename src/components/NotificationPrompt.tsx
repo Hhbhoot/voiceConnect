@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Bell } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { notificationService } from "@/services/notifications";
 import { enablePush } from "@/services/push";
 import { getSettings } from "@/services/settings";
@@ -32,25 +31,26 @@ const NotificationPrompt = () => {
   };
 
   return (
-    <Card className="mb-6 border-0 shadow-lg bg-white/80 backdrop-blur-sm">
-      <CardContent className="flex flex-col sm:flex-row sm:items-center gap-4 p-4">
-        <Bell className="hidden sm:block w-5 h-5 text-indigo-600 shrink-0" />
-        <div className="flex-1">
-          <p className="font-medium text-gray-900">Don't miss a call</p>
-          <p className="text-sm text-gray-500">
-            Get notified about calls and messages when the app is closed.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="ghost" size="sm" onClick={dismiss}>
-            Not now
-          </Button>
-          <Button size="sm" onClick={turnOn}>
-            Turn on
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+    <section className="mb-6 flex flex-col gap-4 rounded-lg border bg-card p-4 sm:flex-row sm:items-center">
+      <Bell
+        className="hidden h-5 w-5 shrink-0 text-muted-foreground sm:block"
+        aria-hidden
+      />
+      <div className="flex-1">
+        <h2 className="text-sm font-medium">Don't miss a call</h2>
+        <p className="text-sm text-muted-foreground">
+          Get notified about calls and messages when the app is closed.
+        </p>
+      </div>
+      <div className="flex gap-2">
+        <Button size="sm" onClick={turnOn}>
+          Turn on
+        </Button>
+        <Button variant="ghost" size="sm" onClick={dismiss}>
+          Not now
+        </Button>
+      </div>
+    </section>
   );
 };
 
