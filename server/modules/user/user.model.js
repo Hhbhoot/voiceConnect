@@ -115,20 +115,12 @@ userSchema.virtual("profile").get(function () {
 });
 
 // Hash password before saving
-userSchema.pre("save", async function (next) {
-  const user = this;
-
+userSchema.pre("save", async function () {
   // Only hash the password if it has been modified (or is new)
-  if (!user.isModified("password")) return next();
+  if (!this.isModified("password")) return;
 
-  try {
-    // Hash password with cost of 12
-    const hashedPassword = await bcrypt.hash(user.password, 12);
-    user.password = hashedPassword;
-    next();
-  } catch (error) {
-    next(error);
-  }
+  // Hash password with cost of 12
+  this.password = await bcrypt.hash(this.password, 12);
 });
 
 // Methods

@@ -25,11 +25,12 @@ const freePort = async () => {
   return port;
 };
 
-const request = (path, { token, body, method } = {}) =>
+const request = (path, { token, body, method, ip } = {}) =>
   fetch(base + path, {
     method: method ?? (body ? "POST" : "GET"),
     headers: {
       ...(body && { "Content-Type": "application/json" }),
+      ...(ip && { "X-Forwarded-For": ip }),
       ...(token && { Authorization: `Bearer ${token}` }),
     },
     body: body && JSON.stringify(body),
@@ -89,6 +90,7 @@ before(async () => {
       ...process.env,
       PORT: String(port),
       JWT_SECRET,
+      TRUST_PROXY_HOPS: "1", // lets tests choose a client IP
       MONGODB_URI: mongo.getUri("voiceconnect-test"),
     },
     stdio: "ignore",
@@ -262,4 +264,52 @@ test("valid emails work and invalid input returns 400", async () => {
   assert.equal((await login("dave+work@corp.info", "wrong-pass")).status, 401);
   assert.equal((await login("dave+work@corp.info", "abc")).status, 400);
   assert.equal((await signUp("erin", "not-an-email")).status, 400);
+});
+
+test("repeated failed logins are limited per account and IP", async () => {
+  const login = (ip, password, email = "bobby@example.com") =>
+    request("/api/auth/login", { ip, body: { email, password } });
+
+  for (let i = 0; i < 10; i++) {
+    assert.equal((await login("203.0.113.1", "wrong-pass")).status, 401);
+  }
+  const blocked = await login("203.0.113.1", "secret12");
+  assert.equal(blocked.status, 429);
+  assert.match((await blocked.json()).error, /Too many login attempts/);
+
+  // Changing the letter case does not get around it
+  const upper = await login("203.0.113.1", "secret12", "BOBBY@example.com");
+  assert.equal(upper.status, 429);
+
+  // The real owner elsewhere, and other accounts, are unaffected
+  assert.equal((await login("203.0.113.2", "secret12")).status, 200);
+  const other = await login("203.0.113.1", "secret12", "carol@example.com");
+  assert.equal(other.status, 200);
+});
+
+test("successful logins are not limited", async () => {
+  for (let i = 0; i < 12; i++) {
+    const { status } = await request("/api/auth/login", {
+      ip: "203.0.113.3",
+      body: { email: "alice@example.com", password: "secret12" },
+    });
+    assert.equal(status, 200);
+  }
+});
+
+test("one IP cannot try many accounts or sign up in bulk", async () => {
+  const attempt = (path, i) =>
+    request(path, {
+      ip: "203.0.113.4",
+      body: { email: `nobody${i}@example.com`, password: "wrong-pass" },
+    });
+  for (let i = 0; i < 50; i++) {
+    assert.equal((await attempt("/api/auth/login", i)).status, 401);
+  }
+  assert.equal((await attempt("/api/auth/login", 51)).status, 429);
+
+  for (let i = 0; i < 20; i++) {
+    assert.equal((await attempt("/api/auth/register", i)).status, 400);
+  }
+  assert.equal((await attempt("/api/auth/register", 21)).status, 429);
 });

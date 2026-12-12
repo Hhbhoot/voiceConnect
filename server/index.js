@@ -26,6 +26,14 @@ const app = express();
 const server = createServer(app);
 const io = InitializeSocket(server);
 
+// Number of reverse proxies in front of this server, needed to see each
+// visitor's real IP for rate limiting. Most hosting platforms use one.
+const defaultProxyHops = process.env.NODE_ENV === "production" ? 1 : 0;
+app.set(
+  "trust proxy",
+  Number(process.env.TRUST_PROXY_HOPS || defaultProxyHops),
+);
+
 app.use(
   cors({
     origin: process.env.ALLOWED_ORIGINS?.split(",") || "*",
