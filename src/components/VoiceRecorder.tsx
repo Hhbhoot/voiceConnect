@@ -198,10 +198,6 @@ const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
     if (audioBlob && duration > 0) {
       onVoiceSend(audioBlob, duration);
       handleClose();
-      toast({
-        title: "Voice message sent",
-        description: `${formatDuration(duration)} audio message sent successfully.`,
-      });
     }
   };
 

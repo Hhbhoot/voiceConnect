@@ -2,6 +2,68 @@ import Message from "./message.model.js";
 import User from "../user/user.model.js";
 import { isValidId, chatRoomId } from "../shared/validate.js";
 
+// Attachment details by message type. The URL comes from the upload API.
+const toAttachment = (message) => {
+  if (message.type === "image" && message.imageUrl) {
+    return {
+      url: message.imageUrl,
+      caption: message.caption,
+      filename: String(message.imageUrl).split("/").pop(),
+      mimeType: "image/jpeg", // Default, could be determined from URL
+      originalName: "shared_image.jpg",
+      publicId: message.publicId,
+    };
+  }
+  if (message.type === "voice" && message.audioUrl) {
+    return {
+      url: message.audioUrl,
+      duration: message.duration,
+      filename: String(message.audioUrl).split("/").pop(),
+      mimeType: "audio/webm", // Default, could be determined from URL
+      originalName: "voice_message.webm",
+      publicId: message.publicId,
+    };
+  }
+  return undefined;
+};
+
+// Saves the message, or finds it if this is a retry of one already saved
+const saveMessage = async (socket, recipientId, message) => {
+  const clientId =
+    typeof message.clientId === "string" ? message.clientId : undefined;
+  try {
+    const saved = await Message.create({
+      sender: socket.userId,
+      recipient: recipientId,
+      content: message.content,
+      type: message.type || "text",
+      attachment: toAttachment(message),
+      clientId,
+    });
+    return { saved, isNew: true };
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+    const saved = await Message.findOne({ sender: socket.userId, clientId });
+    if (!saved) throw error;
+    return { saved, isNew: false };
+  }
+};
+
+const toMessageEvent = (message, senderName) => ({
+  id: message.id,
+  clientId: message.clientId,
+  senderId: message.sender.toString(),
+  senderName,
+  recipientId: message.recipient.toString(),
+  content: message.content,
+  timestamp: message.createdAt,
+  type: message.type,
+  imageUrl: message.type === "image" ? message.attachment?.url : undefined,
+  caption: message.type === "image" ? message.attachment?.caption : undefined,
+  audioUrl: message.type === "voice" ? message.attachment?.url : undefined,
+  duration: message.type === "voice" ? message.attachment?.duration : undefined,
+});
+
 export default (io, socket) => {
   // Join chat
   socket.on("join-chat", async (data) => {
@@ -51,83 +113,43 @@ export default (io, socket) => {
     }
   });
 
-  // Send message
-  socket.on("send-message", async (data) => {
+  // Send message. Replies with { ok: true, message } or { ok: false, error },
+  // so the sender's app can show whether the message was saved.
+  socket.on("send-message", async (data, reply) => {
+    const respond = typeof reply === "function" ? reply : () => {};
     try {
-      const { recipientId, message } = data;
-      if (!isValidId(recipientId)) return;
-
-      // Prepare message data
-      const messageData = {
-        sender: socket.userId,
-        recipient: recipientId,
-        content: message.content,
-        type: message.type || "text",
-      };
-
-      // Handle image messages
-      if (message.type === "image" && message.imageUrl) {
-        messageData.attachment = {
-          url: message.imageUrl,
-          caption: message.caption,
-          filename: message.imageUrl.split("/").pop(),
-          mimeType: "image/jpeg", // Default, could be determined from URL
-          originalName: "shared_image.jpg",
-          publicId: message.publicId,
-        };
+      const { recipientId, message } = data || {};
+      if (!isValidId(recipientId) || !message) {
+        return respond({ ok: false, error: "Invalid message" });
+      }
+      if (!(await User.exists({ _id: recipientId }))) {
+        return respond({ ok: false, error: "This user no longer exists" });
       }
 
-      // Handle voice messages
-      if (message.type === "voice" && message.audioUrl) {
-        messageData.attachment = {
-          url: message.audioUrl,
-          duration: message.duration,
-          filename: message.audioUrl.split("/").pop(),
-          mimeType: "audio/webm", // Default, could be determined from URL
-          originalName: "voice_message.webm",
-          publicId: message.publicId,
-        };
-      }
+      const { saved, isNew } = await saveMessage(socket, recipientId, message);
+      const messageResponse = toMessageEvent(saved, socket.username);
+      respond({ ok: true, message: messageResponse });
+      if (!isNew) return;
 
-      // Save message to database
-      const newMessage = new Message(messageData);
-      await newMessage.save();
-
-      // Populate sender info
-      await newMessage.populate("sender", "username avatar isOnline");
-      await newMessage.populate("recipient", "username avatar isOnline");
-
-      // Update user message count
-      const user = await User.findById(socket.userId);
-      if (user) {
-        await user.updateActivity("message");
-      }
-
-      const roomId = chatRoomId(socket.userId, recipientId);
-
-      // Send to all users in the chat room
-      const messageResponse = {
-        id: newMessage.id || newMessage._id,
-        senderId: newMessage.sender.id || newMessage.sender._id,
-        senderName: newMessage.sender.username,
-        content: newMessage.content,
-        timestamp: newMessage.createdAt,
-        type: newMessage.type,
-        imageUrl: message.imageUrl,
-        caption: message.caption,
-        audioUrl: message.audioUrl,
-        duration: message.duration,
+      // Everyone in the chat room, plus the other tabs and devices of both
+      // users (to update their chat lists)
+      io.to([
+        chatRoomId(socket.userId, recipientId),
         recipientId,
-      };
+        socket.userId,
+      ]).emit("message", messageResponse);
 
-      io.to(roomId).emit("message", messageResponse);
-
-      // Also emit to the recipient's personal room (for chat list updates if they are not in the chat room)
-      io.to(recipientId).emit("message", messageResponse);
-      // And emit to sender to update their list/UI if in another tab
-      io.to(socket.userId).emit("message", messageResponse);
+      await User.updateOne(
+        { _id: socket.userId },
+        { $inc: { totalMessages: 1 } },
+      );
     } catch (error) {
+      if (error.name === "ValidationError") {
+        const [first] = Object.values(error.errors);
+        return respond({ ok: false, error: first.message });
+      }
       console.error("Send message error:", error);
+      respond({ ok: false, error: "The message could not be saved" });
     }
   });
 
