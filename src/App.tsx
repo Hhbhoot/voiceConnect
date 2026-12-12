@@ -9,11 +9,13 @@ import { SocketProvider } from "./contexts/SocketContext";
 import Call from "./pages/Call";
 import Chat from "./pages/Chat";
 import Dashboard from "./pages/Dashboard";
+import ForgotPassword from "./pages/ForgotPassword";
 import History from "./pages/History";
 import Login from "./pages/Login";
 import { MessagesLayout, NoChatSelected } from "./pages/Messages";
 import NotFound from "./pages/NotFound";
 import Register from "./pages/Register";
+import ResetPassword from "./pages/ResetPassword";
 import Settings from "./pages/Settings";
 import { authService } from "./services/auth";
 
@@ -54,6 +56,15 @@ const App = () => (
                     </GuestRoute>
                   }
                 />
+                <Route
+                  path="/forgot-password"
+                  element={
+                    <GuestRoute>
+                      <ForgotPassword />
+                    </GuestRoute>
+                  }
+                />
+                <Route path="/reset-password" element={<ResetPassword />} />
                 <Route
                   element={
                     <ProtectedRoute>

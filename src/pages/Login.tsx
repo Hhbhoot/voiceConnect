@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useSocket } from "@/contexts/SocketContext";
+import { describeError } from "@/lib/errors";
 import { authService } from "@/services/auth";
 
 const Login = () => {
@@ -25,13 +26,7 @@ const Login = () => {
       connectSocket(result.user);
       navigate("/dashboard");
     } catch (error) {
-      setError(
-        error instanceof TypeError // No answer from the server
-          ? "Could not reach the server. Check your connection and try again."
-          : error instanceof Error
-            ? error.message
-            : "Something went wrong. Please try again.",
-      );
+      setError(describeError(error));
     } finally {
       setIsLoading(false);
     }
@@ -56,7 +51,16 @@ const Login = () => {
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="password">Password</Label>
+          <div className="flex items-center justify-between">
+            <Label htmlFor="password">Password</Label>
+            <Link
+              to="/forgot-password"
+              state={{ email }}
+              className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              Forgot password?
+            </Link>
+          </div>
           <PasswordInput
             id="password"
             autoComplete="current-password"

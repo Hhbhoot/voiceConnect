@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useSocket } from "@/contexts/SocketContext";
+import { describeError } from "@/lib/errors";
 import { authService } from "@/services/auth";
 
 const EMPTY_FORM = {
@@ -102,14 +103,7 @@ const Register = () => {
       connectSocket(result.user);
       navigate("/dashboard");
     } catch (error) {
-      setErrors({
-        form:
-          error instanceof TypeError // No answer from the server
-            ? "Could not reach the server. Check your connection and try again."
-            : error instanceof Error
-              ? error.message
-              : "Something went wrong. Please try again.",
-      });
+      setErrors({ form: describeError(error) });
     } finally {
       setIsLoading(false);
     }

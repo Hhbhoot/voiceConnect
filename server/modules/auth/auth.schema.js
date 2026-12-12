@@ -1,22 +1,30 @@
 import { z } from "zod";
 
+const email = z
+  .string()
+  .max(254, "Email address is too long")
+  .email("Invalid email address");
+
+const password = z
+  .string()
+  .min(6, "Password must be at least 6 characters long")
+  .max(200, "Password is too long");
+
 export const registerSchema = z.object({
   username: z
     .string()
     .min(3, "Username must be at least 3 characters long")
     .max(30, "Username cannot exceed 30 characters"),
-  password: z.string().min(6, "Password must be at least 6 characters long"),
+  password,
   gender: z.enum(["male", "female", "other", "prefer-not-to-say"]),
-  email: z
-    .string()
-    .max(254, "Email address is too long")
-    .email("Invalid email address"),
+  email,
 });
 
-export const loginSchema = z.object({
-  email: z
-    .string()
-    .max(254, "Email address is too long")
-    .email("Invalid email address"),
-  password: z.string().min(6, "Password must be at least 6 characters long"),
+export const loginSchema = z.object({ email, password });
+
+export const forgotPasswordSchema = z.object({ email });
+
+export const resetPasswordSchema = z.object({
+  token: z.string().max(100),
+  password,
 });

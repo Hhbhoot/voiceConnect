@@ -26,51 +26,56 @@ export interface RegisterData {
   gender: string;
 }
 
+// The link from a "forgot password" email has expired or was already used
+export class InvalidLinkError extends Error {}
+
+const post = async (path: string, body: unknown) => {
+  const response = await fetch(`${API_URL}/auth/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  // Not JSON if the hosting answers instead of our server
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (data.code === "INVALID_LINK") throw new InvalidLinkError(data.error);
+    throw new Error(data.error);
+  }
+  return data;
+};
+
 class AuthService {
-  async login(email: string, password: string): Promise<AuthResponse> {
-    const response = await fetch(`${API_URL}/auth/login`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ email, password }),
-    });
-
-    if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.error || "Login failed");
-    }
-
-    const data = await response.json();
-
-    // Store user data in localStorage
-    localStorage.setItem("user", JSON.stringify(data.user));
-    localStorage.setItem("token", data.token);
-
-    return data;
+  login(email: string, password: string): Promise<AuthResponse> {
+    return this.startSession("login", { email, password });
   }
 
-  async register(registerData: RegisterData): Promise<AuthResponse> {
-    const response = await fetch(`${API_URL}/auth/register`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(registerData),
-    });
+  register(registerData: RegisterData): Promise<AuthResponse> {
+    return this.startSession("register", registerData);
+  }
 
-    if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.error || "Registration failed");
-    }
+  // Emails a link, if there is an account with this address
+  requestPasswordReset(email: string): Promise<void> {
+    return post("forgot-password", { email });
+  }
 
-    const data = await response.json();
+  resetPassword(token: string, password: string): Promise<AuthResponse> {
+    return this.startSession("reset-password", { token, password });
+  }
 
-    // Store user data in localStorage
-    localStorage.setItem("user", JSON.stringify(data.user));
-    localStorage.setItem("token", data.token);
+  private async startSession(
+    path: string,
+    body: unknown,
+  ): Promise<AuthResponse> {
+    const session: AuthResponse = await post(path, body);
+    localStorage.setItem("user", JSON.stringify(session.user));
+    localStorage.setItem("token", session.token);
+    return session;
+  }
 
-    return data;
+  // The server no longer accepts the login token
+  endSession() {
+    this.logout();
+    window.location.assign("/");
   }
 
   logout() {
@@ -134,9 +139,6 @@ export async function authFetch(
   headers.set("Authorization", `Bearer ${authService.getToken() ?? ""}`);
 
   const response = await fetch(url, { ...init, headers });
-  if (response.status === 401) {
-    authService.logout();
-    window.location.assign("/");
-  }
+  if (response.status === 401) authService.endSession();
   return response;
 }

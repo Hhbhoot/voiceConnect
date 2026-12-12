@@ -28,6 +28,7 @@ dotenv.config();
 const app = express();
 const server = createServer(app);
 const io = InitializeSocket(server);
+app.set("io", io); // For request handlers
 
 // Number of reverse proxies in front of this server, needed to see each
 // visitor's real IP for rate limiting. Most hosting platforms use one.

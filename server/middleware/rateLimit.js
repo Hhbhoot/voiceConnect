@@ -1,4 +1,4 @@
-import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 
 const MINUTE = 60 * 1000;
 
@@ -38,4 +38,17 @@ export const registerLimiter = createLimiter({
   windowMs: 60 * MINUTE,
   limit: 20,
   message: { error: "Too many signup attempts. Please try again later." },
+});
+
+// Sending many emails, to one person or to many
+export const forgotPasswordLimiter = createLimiter({
+  windowMs: 60 * MINUTE,
+  limit: 10,
+  message: { error: "Too many requests. Please try again in an hour." },
+});
+
+export const resetPasswordLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: 20,
+  message: { error: "Too many attempts. Please try again later." },
 });

@@ -50,15 +50,19 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
       if (getSettings().notifications) enablePush();
     });
 
-    newSocket.on("disconnect", () => {
+    newSocket.on("disconnect", (reason) => {
       setIsConnected(false);
       setIsConnecting(false);
+      // The client does not reconnect by itself after this. Trying shows
+      // whether the session has ended, see connect_error.
+      if (reason === "io server disconnect") newSocket.connect();
     });
 
     newSocket.on("connect_error", (error) => {
       setIsConnected(false);
       setIsConnecting(false);
-      console.error("🔴 Socket connection error:", error);
+      console.error("Socket connection error:", error);
+      if (error.message === "Authentication error") authService.endSession();
     });
 
     setSocket(newSocket);

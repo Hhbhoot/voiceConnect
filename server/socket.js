@@ -1,6 +1,5 @@
 import { Server } from "socket.io";
-import jwt from "jsonwebtoken";
-import User from "./modules/user/user.model.js";
+import { getUserFromToken } from "./modules/auth/token.js";
 import userSocketHandler from "./modules/user/user.socket.js";
 import chatSocketHandler from "./modules/chat/chat.socket.js";
 import callSocketHandler from "./modules/call/call.socket.js";
@@ -19,14 +18,11 @@ export const InitializeSocket = (server) => {
   });
 
   io.use(async (socket, next) => {
-    const token = socket.handshake.auth.token;
-    if (!token) {
-      return next(new Error("Authentication error"));
-    }
     try {
-      const decodedToken = jwt.verify(token, process.env.JWT_SECRET);
-      const user = await User.findById(decodedToken.id);
+      const { token } = socket.handshake.auth;
+      const user = token && (await getUserFromToken(token));
       if (!user) {
+        // The app signs the user out when it receives this text
         return next(new Error("Authentication error"));
       }
       // The only source of identity for this socket. Event handlers must never
@@ -39,7 +35,8 @@ export const InitializeSocket = (server) => {
       socket.data.visible = visible === true;
       next();
     } catch (error) {
-      next(new Error("Authentication error"));
+      console.error("Socket authentication error:", error);
+      next(new Error("Server error"));
     }
   });
 
