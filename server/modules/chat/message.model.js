@@ -32,6 +32,12 @@ const messageSchema = new mongoose.Schema(
       url: String,
       publicId: String,
       caption: String,
+      duration: Number, // Voice messages, in seconds
+    },
+    // Chosen by the sender's app, so that retrying cannot send a message twice
+    clientId: {
+      type: String,
+      maxlength: 64,
     },
     // Message status
     status: {
@@ -75,6 +81,10 @@ const messageSchema = new mongoose.Schema(
 messageSchema.index({ sender: 1, recipient: 1, createdAt: -1 });
 messageSchema.index({ createdAt: -1 });
 messageSchema.index({ status: 1 });
+messageSchema.index(
+  { sender: 1, clientId: 1 },
+  { unique: true, partialFilterExpression: { clientId: { $type: "string" } } },
+);
 
 // Virtual for conversation participants
 messageSchema.virtual("participants").get(function () {
@@ -127,15 +137,16 @@ messageSchema.methods.softDelete = async function () {
 };
 
 // Static methods
+// Newest messages first. Pass the oldest message already loaded as `before`
+// to get the ones sent earlier.
 messageSchema.statics.getConversation = function (
   userId1,
   userId2,
   options = {},
 ) {
-  const { limit = 50, page = 1, before = null } = options;
-  const skip = (page - 1) * limit;
+  const { limit = 50, before = null } = options;
 
-  let query = {
+  const query = {
     $or: [
       { sender: userId1, recipient: userId2 },
       { sender: userId2, recipient: userId1 },
@@ -144,15 +155,22 @@ messageSchema.statics.getConversation = function (
   };
 
   if (before) {
-    query.createdAt = { $lt: before };
+    // The id separates messages sent in the same millisecond
+    query.$and = [
+      {
+        $or: [
+          { createdAt: { $lt: before.createdAt } },
+          { createdAt: before.createdAt, _id: { $lt: before._id } },
+        ],
+      },
+    ];
   }
 
   return this.find(query)
     .populate("sender", "username avatar isOnline")
     .populate("recipient", "username avatar isOnline")
-    .sort({ createdAt: -1 })
-    .limit(limit)
-    .skip(skip);
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(limit);
 };
 
 messageSchema.statics.getRecentConversations = async function (

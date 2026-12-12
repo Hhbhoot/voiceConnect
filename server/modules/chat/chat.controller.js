@@ -1,15 +1,34 @@
 import Message from "./message.model.js";
+import { isValidId } from "../shared/validate.js";
 
-// Get chat messages
+const MAX_PAGE_SIZE = 100;
+
+// Get chat messages, oldest first. ?before=<message id> returns earlier ones.
 export const getMessages = async (req, res) => {
   try {
     const { userId, partnerId } = req.params;
-    const { page = 1, limit = 50, before } = req.query;
+    const requested = Number.parseInt(req.query.limit, 10) || 50;
+    const limit = Math.min(Math.max(requested, 1), MAX_PAGE_SIZE);
+
+    let before = null;
+    if (req.query.before !== undefined) {
+      before =
+        isValidId(req.query.before) &&
+        (await Message.findOne({
+          _id: req.query.before,
+          $or: [
+            { sender: userId, recipient: partnerId },
+            { sender: partnerId, recipient: userId },
+          ],
+        }));
+      if (!before) {
+        return res.status(400).json({ error: "Invalid message id" });
+      }
+    }
 
     const messages = await Message.getConversation(userId, partnerId, {
-      page: parseInt(page),
-      limit: parseInt(limit),
-      before: before ? new Date(before) : null,
+      limit,
+      before,
     });
 
     // Reverse to get chronological order

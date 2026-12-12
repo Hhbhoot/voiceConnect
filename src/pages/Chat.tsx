@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,14 @@ import {
   Image as ImageIcon,
   MessageCircle,
 } from "lucide-react";
+import {
+  MAX_MESSAGE_LENGTH,
+  PAGE_SIZE,
+  applyLatestPage,
+  fromHistory,
+  mergeMessages,
+  type Message,
+} from "@/lib/messages";
 import { API_CONFIG } from "@/config/env";
 import { authFetch, authService, type User } from "@/services/auth";
 import { useSocket } from "@/contexts/SocketContext";
@@ -30,18 +38,17 @@ import VoiceRecorder from "@/components/VoiceRecorder";
 import VoiceMessage from "@/components/VoiceMessage";
 import { chatService } from "@/services/chat";
 
-interface Message {
-  id: string;
-  senderId: string;
-  senderName: string;
-  content: string;
-  timestamp: string;
-  type: "text" | "image" | "voice" | "system";
-  imageUrl?: string;
-  caption?: string;
-  audioUrl?: string;
-  duration?: number;
-}
+// How long to wait for the server before a message counts as not sent
+const SEND_TIMEOUT = 10000;
+
+// An error whose message can be shown to the user
+class DeliveryError extends Error {}
+
+// crypto.randomUUID is missing when the app is opened over plain http
+const createClientId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
 
 const Chat = () => {
   const location = useLocation();
@@ -61,7 +68,17 @@ const Chat = () => {
   const [showImageUpload, setShowImageUpload] = useState(false);
   const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+  const [hasUnseen, setHasUnseen] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatUserIdRef = useRef(chatUser?.id);
+  chatUserIdRef.current = chatUser?.id;
+  // Scroll handling
+  const isNearBottomRef = useRef(true);
+  const isLoadingOlderRef = useRef(false); // Scroll events outpace re-renders
+  const lastMessageIdRef = useRef<string>();
+  const keepDistanceFromBottomRef = useRef<number | null>(null);
   const typingTimeoutRef = useRef<NodeJS.Timeout>();
   const listenersSetupRef = useRef(false);
   const chatRoomJoinedRef = useRef(false);
@@ -78,6 +95,13 @@ const Chat = () => {
       navigate("/dashboard");
       return;
     }
+
+    // Start empty when switching to another person
+    setMessages([]);
+    setHasOlder(false);
+    setHasUnseen(false);
+    lastMessageIdRef.current = undefined;
+    isNearBottomRef.current = true;
 
     // Load chat history when component mounts
     loadChatHistory(user.id, chatUser.id);
@@ -150,9 +174,50 @@ const Chat = () => {
     }
   }, [socket, isConnected, currentUser, chatUser]);
 
-  useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
+  const getViewport = () =>
+    messagesEndRef.current?.closest<HTMLElement>(
+      "[data-radix-scroll-area-viewport]",
+    );
+
+  const scrollToBottom = () => {
+    const viewport = getViewport();
+    if (viewport) viewport.scrollTop = viewport.scrollHeight;
+    isNearBottomRef.current = true;
+    setHasUnseen(false);
+  };
+
+  useLayoutEffect(() => {
+    if (isLoadingHistory) return;
+
+    // Older messages were added above: keep what the user is reading in place
+    const viewport = getViewport();
+    const distance = keepDistanceFromBottomRef.current;
+    if (viewport && distance !== null) {
+      viewport.scrollTop = viewport.scrollHeight - distance;
+      keepDistanceFromBottomRef.current = null;
+      return;
+    }
+
+    const last = messages[messages.length - 1];
+    if (!last || last.id === lastMessageIdRef.current) return;
+    lastMessageIdRef.current = last.id;
+
+    // Do not pull the user away from older messages they are reading
+    if (isNearBottomRef.current || last.delivery === "sending") {
+      scrollToBottom();
+    } else if (last.senderId === chatUser?.id) {
+      setHasUnseen(true);
+    }
+  }, [messages, isLoadingHistory]);
+
+  const handleScroll = (event: React.UIEvent<HTMLElement>) => {
+    const viewport = event.target as HTMLElement;
+    const distance =
+      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
+    isNearBottomRef.current = distance < 100;
+    if (isNearBottomRef.current) setHasUnseen(false);
+    if (viewport.scrollTop < 100 && hasOlder) loadOlderMessages();
+  };
 
   const loadChatHistory = async (userId: string, partnerId: string) => {
     try {
@@ -160,24 +225,9 @@ const Chat = () => {
       const response = await authFetch(
         `${API_CONFIG.BASE_URL}/chat/${userId}/${partnerId}`,
       );
-      if (response.ok) {
-        const history = await response.json();
-        const formattedMessages = history.map((msg: any) => ({
-          id: msg.id,
-          senderId: msg.sender.id,
-          senderName: msg.sender.username,
-          content: msg.content,
-          timestamp: msg.createdAt,
-          type: msg.type,
-          imageUrl: msg.type === "image" ? msg.attachment?.url : undefined,
-          caption: msg.type === "image" ? msg.attachment?.caption : undefined,
-          audioUrl: msg.type === "voice" ? msg.attachment?.url : undefined,
-          duration: msg.type === "voice" ? msg.attachment?.duration : undefined,
-        }));
-        setMessages(formattedMessages);
-      } else {
-        console.warn("Failed to load chat history:", response.status);
-      }
+      if (!response.ok) throw new Error(`Status ${response.status}`);
+      const history = await response.json();
+      if (chatUserIdRef.current === partnerId) handleChatHistory(history);
     } catch (error) {
       console.error("Error loading chat history:", error);
       toast({
@@ -190,31 +240,62 @@ const Chat = () => {
     }
   };
 
+  // The newest messages: on opening the chat and after every reconnect
   const handleChatHistory = (history: any[]) => {
-    const formattedMessages = history.map((msg: any) => ({
-      id: msg.id,
-      senderId: msg.sender.id,
-      senderName: msg.sender.username,
-      content: msg.content,
-      timestamp: msg.createdAt,
-      type: msg.type,
-      imageUrl: msg.type === "image" ? msg.attachment?.url : undefined,
-      caption: msg.type === "image" ? msg.attachment?.caption : undefined,
-      audioUrl: msg.type === "voice" ? msg.attachment?.url : undefined,
-      duration: msg.type === "voice" ? msg.attachment?.duration : undefined,
-    }));
-    setMessages(formattedMessages);
+    const latest = history.map(fromHistory).filter(isInThisChat);
+    if (latest.length !== history.length) return; // Reply for a previous chat
+    setMessages((prev) => applyLatestPage(prev, latest));
+    setHasOlder(latest.length >= PAGE_SIZE);
+    setIsLoadingHistory(false);
+  };
+
+  const loadOlderMessages = async () => {
+    const oldest = messages.find((m) => !m.delivery);
+    if (isLoadingOlderRef.current || !oldest || !currentUser) return;
+
+    const partnerId = chatUser.id;
+    isLoadingOlderRef.current = true;
+    setIsLoadingOlder(true);
+    try {
+      const response = await authFetch(
+        `${API_CONFIG.BASE_URL}/chat/${currentUser.id}/${partnerId}` +
+          `?limit=${PAGE_SIZE}&before=${oldest.id}`,
+      );
+      if (!response.ok) throw new Error(`Status ${response.status}`);
+      const older = (await response.json()).map(fromHistory);
+      if (chatUserIdRef.current !== partnerId) return;
+
+      const viewport = getViewport();
+      if (viewport && older.length > 0) {
+        keepDistanceFromBottomRef.current =
+          viewport.scrollHeight - viewport.scrollTop;
+      }
+      setMessages((prev) => mergeMessages(prev, older));
+      setHasOlder(older.length >= PAGE_SIZE);
+    } catch (error) {
+      console.error("Error loading older messages:", error);
+      toast({
+        title: "Could not load older messages",
+        description: "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      isLoadingOlderRef.current = false;
+      setIsLoadingOlder(false);
+    }
+  };
+
+  // This socket receives the user's messages from every conversation
+  const isInThisChat = (message: Message) => {
+    const ownId = authService.getCurrentUser()?.id;
+    const partnerId =
+      message.senderId === ownId ? message.recipientId : message.senderId;
+    return partnerId === chatUserIdRef.current;
   };
 
   const handleNewMessage = (message: Message) => {
-    setMessages((prev) => {
-      // Check if message already exists to avoid duplicates
-      const messageExists = prev.some((m) => m.id === message.id);
-      if (messageExists) {
-        return prev;
-      }
-      return [...prev, message];
-    });
+    if (!isInThisChat(message)) return;
+    setMessages((prev) => mergeMessages(prev, [message]));
   };
 
   const handleTyping = (data: { userId: string; userName: string }) => {
@@ -243,106 +324,126 @@ const Chat = () => {
     }
   };
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  const updateUnsent = (clientId: string, changes: Partial<Message>) =>
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.delivery && m.clientId === clientId ? { ...m, ...changes } : m,
+      ),
+    );
+
+  const uploadRecording = async (recording: Blob): Promise<string> => {
+    const formData = new FormData();
+    formData.append("audio", recording, "voice-message.webm");
+    const response = await authFetch(`${API_CONFIG.BASE_URL}/upload/audio`, {
+      method: "POST",
+      body: formData,
+    }).catch(() => null);
+    if (!response?.ok) {
+      throw new DeliveryError("The recording could not be uploaded.");
+    }
+    return (await response.json()).audioUrl;
   };
+
+  // Shows the message right away and keeps it, marked as not sent, if the
+  // server does not confirm it. Also used to retry.
+  const deliver = async (message: Message) => {
+    const clientId = message.clientId!;
+    const recipientId = message.recipientId;
+    setMessages((prev) =>
+      mergeMessages(prev, [
+        { ...message, delivery: "sending", error: undefined },
+      ]),
+    );
+
+    try {
+      let { audioUrl } = message;
+      if (message.upload) {
+        audioUrl = await uploadRecording(message.upload);
+        // Do not upload again if only the next step fails
+        updateUnsent(clientId, { audioUrl, upload: undefined });
+      }
+      if (!socket) throw new Error("No connection");
+
+      const reply = await socket
+        .timeout(SEND_TIMEOUT)
+        .emitWithAck("send-message", {
+          recipientId,
+          message: {
+            clientId,
+            content: message.content,
+            type: message.type,
+            imageUrl: message.imageUrl,
+            publicId: message.publicId,
+            caption: message.caption,
+            audioUrl,
+            duration: message.duration,
+          },
+        });
+      if (!reply.ok) throw new DeliveryError(reply.error);
+      handleNewMessage(reply.message);
+    } catch (error) {
+      console.error("Error sending message:", error);
+      updateUnsent(clientId, {
+        delivery: "failed",
+        error:
+          error instanceof DeliveryError
+            ? error.message
+            : "Check your connection and try again.",
+      });
+    }
+  };
+
+  const sendNew = (
+    message: Pick<Message, "content" | "type"> & Partial<Message>,
+  ) => {
+    if (!currentUser || !chatUser) return;
+    const clientId = createClientId();
+    deliver({
+      id: clientId,
+      clientId,
+      senderId: currentUser.id,
+      senderName: currentUser.username,
+      recipientId: chatUser.id,
+      timestamp: new Date().toISOString(),
+      ...message,
+    });
+  };
+
+  const discardUnsent = (clientId: string) =>
+    setMessages((prev) =>
+      prev.filter((m) => !(m.delivery && m.clientId === clientId)),
+    );
 
   const sendMessage = (e: React.FormEvent) => {
     e.preventDefault();
-    if (
-      !newMessage.trim() ||
-      !socket ||
-      !currentUser ||
-      !chatUser ||
-      !isConnected
-    ) {
-      return;
-    }
+    const content = newMessage.trim();
+    if (!content || !isConnected) return;
 
-    const message = {
-      content: newMessage.trim(),
-      type: "text",
-    };
-
-    // Send to server - don't add to local state immediately
-    // The server will echo it back and we'll add it via handleNewMessage
-    socket.emit("send-message", {
-      recipientId: chatUser.id,
-      message,
-    });
-
+    sendNew({ content, type: "text" });
     setNewMessage("");
     stopTyping();
   };
 
   const sendImage = (imageUrl: string, publicId: string, caption?: string) => {
-    if (!socket || !currentUser || !chatUser || !isConnected) {
-      return;
-    }
-
-    const message = {
+    sendNew({
       content: caption || "📸 Image",
       type: "image",
       imageUrl,
       publicId,
       caption,
-    };
-
-    // Send to server
-    socket.emit("send-message", {
-      recipientId: chatUser.id,
-      message,
     });
-
     setShowImageUpload(false);
   };
 
-  const sendVoiceMessage = async (audioBlob: Blob, duration: number) => {
-    if (!socket || !currentUser || !chatUser || !isConnected) {
-      return;
-    }
-
-    try {
-      // Convert blob to base64 for sending
-      const formData = new FormData();
-      formData.append("audio", audioBlob, "voice-message.webm");
-
-      const response = await fetch(`${API_CONFIG.BASE_URL}/upload/audio`, {
-        method: "POST",
-        body: formData,
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem("token")}`,
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error("Upload failed");
-      }
-
-      const result = await response.json();
-
-      const message = {
-        content: `🎵 Voice message (${Math.floor(duration / 60)}:${(duration % 60).toString().padStart(2, "0")})`,
-        type: "voice",
-        audioUrl: result.audioUrl,
-        duration,
-      };
-
-      // Send to server
-      socket.emit("send-message", {
-        recipientId: chatUser.id,
-        message,
-      });
-
-      setShowVoiceRecorder(false);
-    } catch (error) {
-      console.error("Error sending voice message:", error);
-      toast({
-        title: "Error",
-        description: "Failed to send voice message. Please try again.",
-        variant: "destructive",
-      });
-    }
+  const sendVoiceMessage = (recording: Blob, duration: number) => {
+    sendNew({
+      content: `🎵 Voice message (${Math.floor(duration / 60)}:${(duration % 60).toString().padStart(2, "0")})`,
+      type: "voice",
+      audioUrl: URL.createObjectURL(recording),
+      upload: recording,
+      duration,
+    });
+    setShowVoiceRecorder(false);
   };
 
   const addEmoji = (emoji: string) => {
@@ -424,6 +525,8 @@ const Chat = () => {
       return date.toLocaleDateString("en-US", {
         month: "short",
         day: "numeric",
+        year:
+          date.getFullYear() === today.getFullYear() ? undefined : "numeric",
       });
     }
   };
@@ -529,8 +632,23 @@ const Chat = () => {
       {/* Chat Messages */}
       <div className="max-w-4xl mx-auto px-2 sm:px-4 py-3 sm:py-6 h-[calc(100vh-80px)]">
         <Card className="border-0 shadow-lg bg-white/80 backdrop-blur-sm h-full flex flex-col">
-          <CardContent className="flex-1 p-0 overflow-hidden">
-            <ScrollArea className="h-full p-2 sm:p-4">
+          <CardContent className="relative flex-1 p-0 overflow-hidden">
+            <ScrollArea
+              className="h-full p-2 sm:p-4 [&>[data-radix-scroll-area-viewport]]:[overflow-anchor:none]"
+              onScrollCapture={handleScroll}
+            >
+              {hasOlder && !isLoadingHistory && (
+                <div className="flex justify-center mb-4">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={loadOlderMessages}
+                    disabled={isLoadingOlder}
+                  >
+                    {isLoadingOlder ? "Loading..." : "Load older messages"}
+                  </Button>
+                </div>
+              )}
               {isLoadingHistory ? (
                 <div className="flex items-center justify-center h-full">
                   <div className="text-center">
@@ -566,10 +684,10 @@ const Chat = () => {
                     {dayMessages.map((message) => (
                       <div
                         key={message.id}
-                        className={`mb-4 flex ${
+                        className={`mb-4 flex flex-col ${
                           message.senderId === currentUser?.id
-                            ? "justify-end"
-                            : "justify-start"
+                            ? "items-end"
+                            : "items-start"
                         }`}
                       >
                         {message.type === "image" ? (
@@ -605,7 +723,9 @@ const Chat = () => {
                                 : "bg-gray-100 text-gray-900"
                             }`}
                           >
-                            <p className="text-sm">{message.content}</p>
+                            <p className="text-sm whitespace-pre-wrap break-words">
+                              {message.content}
+                            </p>
                             <p
                               className={`text-xs mt-1 ${
                                 message.senderId === currentUser?.id
@@ -615,6 +735,33 @@ const Chat = () => {
                             >
                               {formatTime(message.timestamp)}
                             </p>
+                          </div>
+                        )}
+                        {message.delivery === "sending" && (
+                          <p className="text-xs text-gray-400 mt-1">
+                            Sending...
+                          </p>
+                        )}
+                        {message.delivery === "failed" && (
+                          <div
+                            role="alert"
+                            className="flex flex-wrap items-center justify-end gap-x-3 text-xs text-red-600 mt-1"
+                          >
+                            <span>Not sent. {message.error}</span>
+                            <button
+                              type="button"
+                              className="font-semibold underline"
+                              onClick={() => deliver(message)}
+                            >
+                              Retry
+                            </button>
+                            <button
+                              type="button"
+                              className="font-semibold underline"
+                              onClick={() => discardUnsent(message.clientId!)}
+                            >
+                              Delete
+                            </button>
                           </div>
                         )}
                       </div>
@@ -638,6 +785,15 @@ const Chat = () => {
 
               <div ref={messagesEndRef} />
             </ScrollArea>
+            {hasUnseen && (
+              <Button
+                size="sm"
+                onClick={scrollToBottom}
+                className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full shadow-lg"
+              >
+                New messages ↓
+              </Button>
+            )}
           </CardContent>
 
           {/* Message Input */}
@@ -665,6 +821,7 @@ const Chat = () => {
                     isConnected ? "Type a message..." : "Connecting..."
                   }
                   className="pr-20"
+                  maxLength={MAX_MESSAGE_LENGTH}
                   disabled={!isConnected}
                 />
                 <div className="absolute right-2 top-1/2 transform -translate-y-1/2 flex items-center space-x-1">

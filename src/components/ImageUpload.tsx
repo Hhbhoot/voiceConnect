@@ -135,11 +135,6 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
           caption.trim() || undefined,
         );
 
-        toast({
-          title: "Image uploaded",
-          description: "Your image has been sent successfully.",
-        });
-
         resetState();
         onClose();
       } else {
