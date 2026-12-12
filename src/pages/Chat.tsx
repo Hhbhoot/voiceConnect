@@ -19,7 +19,7 @@ import {
   Image as ImageIcon,
   MessageCircle,
 } from "lucide-react";
-import { authService, type User } from "@/services/auth";
+import { authFetch, authService, type User } from "@/services/auth";
 import { useSocket } from "@/contexts/SocketContext";
 import { useToast } from "@/components/ui/use-toast";
 import ImageUpload from "@/components/ImageUpload";
@@ -163,7 +163,7 @@ const Chat = () => {
     try {
       setIsLoadingHistory(true);
       const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
-      const response = await fetch(
+      const response = await authFetch(
         `${API_URL}/api/chat/${userId}/${partnerId}`,
       );
       if (response.ok) {

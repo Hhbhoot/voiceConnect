@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import { ZodError } from "zod";
 import User from "../user/user.model.js";
 import { loginSchema, registerSchema } from "./auth.schema.js";
 
@@ -37,6 +38,9 @@ export const login = async (req, res) => {
       token: generateJWT,
     });
   } catch (error) {
+    if (error instanceof ZodError) {
+      return res.status(400).json({ error: error.issues[0].message });
+    }
     console.error("Login error:", error);
     res.status(500).json({ error: "Login failed" });
   }
@@ -96,6 +100,9 @@ export const register = async (req, res) => {
       token: generateJWT,
     });
   } catch (error) {
+    if (error instanceof ZodError) {
+      return res.status(400).json({ error: error.issues[0].message });
+    }
     console.error("Registration error:", error);
     if (error.code === 11000) {
       return res.status(400).json({ error: "Email already exists" });

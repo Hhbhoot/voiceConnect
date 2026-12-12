@@ -1,12 +1,14 @@
 import Call from "./call.model.js";
 import User from "../user/user.model.js";
 import { activeUsers } from "../shared/state.js";
+import { isValidId } from "../shared/validate.js";
 
 export default (io, socket) => {
   // Voice call functionality
   socket.on("call-user", async (data) => {
     try {
       const { targetUserId, offer, isVideoCall = false } = data;
+      if (!isValidId(targetUserId)) return;
 
       // Create call record
       const call = new Call({
@@ -45,6 +47,7 @@ export default (io, socket) => {
   socket.on("answer-call", async (data) => {
     try {
       const { targetUserId, answer, isVideoCall = false } = data;
+      if (!isValidId(targetUserId)) return;
       const targetSocketId = activeUsers.get(targetUserId);
 
       if (targetSocketId) {
@@ -72,6 +75,7 @@ export default (io, socket) => {
   socket.on("end-call", async (data) => {
     try {
       const { targetUserId, duration } = data;
+      if (!isValidId(targetUserId)) return;
 
       // Update call record
       const call = await Call.findOne({
@@ -111,6 +115,7 @@ export default (io, socket) => {
   socket.on("reject-call", async (data) => {
     try {
       const { targetUserId } = data;
+      if (!isValidId(targetUserId)) return;
       const targetSocketId = activeUsers.get(targetUserId);
 
       if (targetSocketId) {
@@ -135,7 +140,8 @@ export default (io, socket) => {
 
   // ICE candidate exchange
   socket.on("ice-candidate", (data) => {
-    const { targetUserId, candidate } = data;
+    const { targetUserId, candidate } = data || {};
+    if (!isValidId(targetUserId)) return;
     const targetSocketId = activeUsers.get(targetUserId);
 
     if (targetSocketId) {

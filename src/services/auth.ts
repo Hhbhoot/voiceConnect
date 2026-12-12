@@ -92,7 +92,7 @@ class AuthService {
   }
 
   async getUsers(): Promise<User[]> {
-    const response = await fetch(`${API_URL}/users`);
+    const response = await authFetch(`${API_URL}/users`);
     if (!response.ok) {
       throw new Error("Failed to fetch users");
     }
@@ -100,7 +100,7 @@ class AuthService {
   }
 
   async getCallHistory(userId: string): Promise<any[]> {
-    const response = await fetch(`${API_URL}/calls/${userId}`);
+    const response = await authFetch(`${API_URL}/calls/${userId}`);
     if (!response.ok) {
       throw new Error("Failed to fetch call history");
     }
@@ -109,3 +109,22 @@ class AuthService {
 }
 
 export const authService = new AuthService();
+
+/**
+ * fetch() for endpoints that require a login. Adds the auth token and, if the
+ * server says it is missing or expired, logs out and returns to the login page.
+ */
+export async function authFetch(
+  url: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set("Authorization", `Bearer ${authService.getToken() ?? ""}`);
+
+  const response = await fetch(url, { ...init, headers });
+  if (response.status === 401) {
+    authService.logout();
+    window.location.assign("/");
+  }
+  return response;
+}

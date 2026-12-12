@@ -27,7 +27,9 @@ const userSchema = new mongoose.Schema(
       sparse: true, // Allow null/undefined values
       lowercase: true,
       match: [
-        /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/,
+        // Deliberately simple: no nested quantifiers, which can hang the
+        // server on crafted input. Strict checks live in auth.schema.js.
+        /^[^\s@]+@[^\s@]+$/,
         "Please enter a valid email",
       ],
     },
@@ -195,7 +197,8 @@ userSchema.statics.findByUsername = function (username) {
 };
 
 userSchema.statics.findByEmail = function (email) {
-  return this.findOne({ email: new RegExp(`^${email}$`, "i") });
+  // Emails are stored lowercase, so an exact match is case-insensitive
+  return this.findOne({ email: email.toLowerCase() });
 };
 
 userSchema.statics.getOnlineUsers = function () {

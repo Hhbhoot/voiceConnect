@@ -2,22 +2,19 @@ import User from "./user.model.js";
 import { activeUsers } from "../shared/state.js";
 
 export default (io, socket) => {
-  // User joins
-  socket.on("join", async (userData) => {
+  // User joins (identity was set from the token during the handshake)
+  socket.on("join", async () => {
     try {
-      socket.userId = userData.id;
-      socket.username = userData.username;
-
       // Join a room with the user's ID to receive personal notifications
-      socket.join(userData.id);
+      socket.join(socket.userId);
 
       // Update user in database
-      const user = await User.findById(userData.id);
+      const user = await User.findById(socket.userId);
       if (user) {
         await user.setOnline(socket.id);
-        activeUsers.set(userData.id, socket.id);
+        activeUsers.set(socket.userId, socket.id);
 
-        console.log(`📝 User joined: ${userData.username}`);
+        console.log(`📝 User joined: ${socket.username}`);
 
         // Notify all clients about user status
         socket.broadcast.emit("user-online", user.toPublicJSON());

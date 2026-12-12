@@ -1,12 +1,15 @@
 import Message from "./message.model.js";
 import User from "../user/user.model.js";
+import { isValidId, chatRoomId } from "../shared/validate.js";
 
 export default (io, socket) => {
   // Join chat
   socket.on("join-chat", async (data) => {
     try {
-      const { userId, chatPartnerId } = data;
-      const roomId = [userId, chatPartnerId].sort().join("-");
+      const { chatPartnerId } = data;
+      if (!isValidId(chatPartnerId)) return;
+      const userId = socket.userId;
+      const roomId = chatRoomId(userId, chatPartnerId);
       socket.join(roomId);
       console.log(`💬 User ${socket.username} joined chat room: ${roomId}`);
 
@@ -40,8 +43,9 @@ export default (io, socket) => {
   // Leave chat
   socket.on("leave-chat", (data) => {
     try {
-      const { userId, chatPartnerId } = data;
-      const roomId = [userId, chatPartnerId].sort().join("-");
+      const { chatPartnerId } = data;
+      if (!isValidId(chatPartnerId)) return;
+      const roomId = chatRoomId(socket.userId, chatPartnerId);
       socket.leave(roomId);
       console.log(`👋 User ${socket.username} left chat room: ${roomId}`);
     } catch (error) {
@@ -53,6 +57,7 @@ export default (io, socket) => {
   socket.on("send-message", async (data) => {
     try {
       const { recipientId, message } = data;
+      if (!isValidId(recipientId)) return;
 
       // Prepare message data
       const messageData = {
@@ -100,7 +105,7 @@ export default (io, socket) => {
         await user.updateActivity("message");
       }
 
-      const roomId = [socket.userId, recipientId].sort().join("-");
+      const roomId = chatRoomId(socket.userId, recipientId);
 
       console.log(
         `💬 ${message.type === "image" ? "Image" : "Message"} from ${socket.username} to ${newMessage.recipient.username}: ${message.content}`,
@@ -134,21 +139,29 @@ export default (io, socket) => {
 
   // Typing indicators
   socket.on("typing", (data) => {
-    const { recipientId, userId, userName } = data;
-    const roomId = [userId, recipientId].sort().join("-");
-    socket.to(roomId).emit("typing", { userId, userName });
+    const recipientId = data?.recipientId;
+    if (!isValidId(recipientId)) return;
+    socket.to(chatRoomId(socket.userId, recipientId)).emit("typing", {
+      userId: socket.userId,
+      userName: socket.username,
+    });
   });
 
   socket.on("stop-typing", (data) => {
-    const { recipientId, userId } = data;
-    const roomId = [userId, recipientId].sort().join("-");
-    socket.to(roomId).emit("stop-typing", { userId });
+    const recipientId = data?.recipientId;
+    if (!isValidId(recipientId)) return;
+    socket.to(chatRoomId(socket.userId, recipientId)).emit("stop-typing", {
+      userId: socket.userId,
+    });
   });
 
   // Mark messages as read
   socket.on("mark-messages-read", async (data) => {
     try {
-      const { senderId, recipientId } = data;
+      const { senderId } = data;
+      if (!isValidId(senderId)) return;
+      // Users can only mark messages sent to themselves as read
+      const recipientId = socket.userId;
 
       console.log(`📖 Marking messages as read: ${senderId} -> ${recipientId}`);
 
