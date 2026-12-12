@@ -2,7 +2,6 @@ import React, { createContext, useContext, useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useSocket } from "./SocketContext";
 import { type User } from "@/services/auth";
-import { useToast } from "@/components/ui/use-toast";
 import { notificationService } from "@/services/notifications";
 import { getSettings } from "@/services/settings";
 import IncomingCallModal from "@/components/IncomingCallModal";
@@ -48,7 +47,6 @@ export const IncomingCallProvider: React.FC<IncomingCallProviderProps> = ({
   );
   const { socket } = useSocket();
   const navigate = useNavigate();
-  const { toast } = useToast();
 
   // Set up incoming call listeners
   useEffect(() => {
@@ -72,21 +70,6 @@ export const IncomingCallProvider: React.FC<IncomingCallProviderProps> = ({
           data.from.username,
           data.from.avatar,
         );
-
-        // Show toast notification as backup
-        toast({
-          title: "📞 Incoming Call",
-          description: `${data.from.username} is calling you`,
-          duration: 10000,
-        });
-      };
-
-      const handleCallRejected = () => {
-        toast({
-          title: "📞 Call Declined",
-          description: "The user declined your call",
-          variant: "destructive",
-        });
       };
 
       const handleCallEnded = () => {
@@ -97,7 +80,6 @@ export const IncomingCallProvider: React.FC<IncomingCallProviderProps> = ({
 
       // Add event listeners
       socket.on("incoming-call", handleIncomingCall);
-      socket.on("call-rejected", handleCallRejected);
       socket.on("call-ended", handleCallEnded);
       // Without a connection we would not hear that the caller gave up
       socket.on("disconnect", handleCallEnded);
@@ -105,12 +87,11 @@ export const IncomingCallProvider: React.FC<IncomingCallProviderProps> = ({
       // Cleanup on unmount or socket change
       return () => {
         socket.off("incoming-call", handleIncomingCall);
-        socket.off("call-rejected", handleCallRejected);
         socket.off("call-ended", handleCallEnded);
         socket.off("disconnect", handleCallEnded);
       };
     }
-  }, [socket, toast]);
+  }, [socket]);
 
   const acceptCall = () => {
     if (incomingCall) {
@@ -132,10 +113,6 @@ export const IncomingCallProvider: React.FC<IncomingCallProviderProps> = ({
       notificationService.clearCallNotifications();
       socket.emit("reject-call", { targetUserId: incomingCall.caller.id });
       setIncomingCall(null);
-      toast({
-        title: "📞 Call Declined",
-        description: `Declined call from ${incomingCall.caller.username}`,
-      });
     }
   };
 

@@ -1,24 +1,29 @@
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
 import {
+  ArrowDown,
   ArrowLeft,
-  Send,
-  Phone,
-  MoreVertical,
-  Smile,
-  Paperclip,
+  ImagePlus,
+  MessageSquare,
   Mic,
+  Phone,
+  SendHorizontal,
   Video,
-  Image as ImageIcon,
-  MessageCircle,
 } from "lucide-react";
+import { useNavigate, useLocation } from "react-router-dom";
+import ChatImage from "@/components/ChatImage";
+import EmojiPicker from "@/components/EmojiPicker";
+import EmptyState from "@/components/EmptyState";
+import IconButton from "@/components/IconButton";
+import ImageUpload from "@/components/ImageUpload";
+import UserAvatar from "@/components/UserAvatar";
+import VoiceMessage from "@/components/VoiceMessage";
+import VoiceRecorder from "@/components/VoiceRecorder";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/components/ui/use-toast";
+import { API_CONFIG } from "@/config/env";
+import { useSocket } from "@/contexts/SocketContext";
+import { formatDay, formatDuration, formatTime } from "@/lib/format";
 import {
   MAX_MESSAGE_LENGTH,
   PAGE_SIZE,
@@ -27,16 +32,8 @@ import {
   mergeMessages,
   type Message,
 } from "@/lib/messages";
-import { createId } from "@/lib/utils";
-import { API_CONFIG } from "@/config/env";
+import { cn, createId } from "@/lib/utils";
 import { authFetch, authService, type User } from "@/services/auth";
-import { useSocket } from "@/contexts/SocketContext";
-import { useToast } from "@/components/ui/use-toast";
-import ImageUpload from "@/components/ImageUpload";
-import ChatImage from "@/components/ChatImage";
-import EmojiPicker from "@/components/EmojiPicker";
-import VoiceRecorder from "@/components/VoiceRecorder";
-import VoiceMessage from "@/components/VoiceMessage";
 import { chatService } from "@/services/chat";
 
 // How long to wait for the server before a message counts as not sent
@@ -44,6 +41,22 @@ const SEND_TIMEOUT = 10000;
 
 // An error whose message can be shown to the user
 class DeliveryError extends Error {}
+
+const dayOf = (timestamp: string) => new Date(timestamp).toDateString();
+
+// Messages sent shortly after each other are shown as one group
+const GROUP_GAP = 5 * 60 * 1000;
+const isSameGroup = (a: Message, b: Message) =>
+  a.senderId === b.senderId &&
+  !a.delivery === !b.delivery &&
+  new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime() < GROUP_GAP;
+
+// While a chat is opened from a link
+const NoPartner = () => (
+  <p role="status" className="m-auto text-sm text-muted-foreground">
+    Opening chat...
+  </p>
+);
 
 const Chat = () => {
   const location = useLocation();
@@ -66,7 +79,8 @@ const Chat = () => {
   const [hasOlder, setHasOlder] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [hasUnseen, setHasUnseen] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const chatUserIdRef = useRef(chatUser?.id);
   chatUserIdRef.current = chatUser?.id;
   // Scroll handling
@@ -191,13 +205,8 @@ const Chat = () => {
     }
   }, [socket, isConnected, currentUser, chatUser]);
 
-  const getViewport = () =>
-    messagesEndRef.current?.closest<HTMLElement>(
-      "[data-radix-scroll-area-viewport]",
-    );
-
   const scrollToBottom = () => {
-    const viewport = getViewport();
+    const viewport = viewportRef.current;
     if (viewport) viewport.scrollTop = viewport.scrollHeight;
     isNearBottomRef.current = true;
     setHasUnseen(false);
@@ -207,7 +216,7 @@ const Chat = () => {
     if (isLoadingHistory) return;
 
     // Older messages were added above: keep what the user is reading in place
-    const viewport = getViewport();
+    const viewport = viewportRef.current;
     const distance = keepDistanceFromBottomRef.current;
     if (viewport && distance !== null) {
       viewport.scrollTop = viewport.scrollHeight - distance;
@@ -228,7 +237,7 @@ const Chat = () => {
   }, [messages, isLoadingHistory]);
 
   const handleScroll = (event: React.UIEvent<HTMLElement>) => {
-    const viewport = event.target as HTMLElement;
+    const viewport = event.currentTarget;
     const distance =
       viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
     isNearBottomRef.current = distance < 100;
@@ -248,8 +257,8 @@ const Chat = () => {
     } catch (error) {
       console.error("Error loading chat history:", error);
       toast({
-        title: "Error loading history",
-        description: "Failed to load chat history. Please refresh the page.",
+        title: "Messages could not be loaded",
+        description: "Check your connection and reload the page.",
         variant: "destructive",
       });
     } finally {
@@ -282,7 +291,7 @@ const Chat = () => {
       const older = (await response.json()).map(fromHistory);
       if (chatUserIdRef.current !== partnerId) return;
 
-      const viewport = getViewport();
+      const viewport = viewportRef.current;
       if (viewport && older.length > 0) {
         keepDistanceFromBottomRef.current =
           viewport.scrollHeight - viewport.scrollTop;
@@ -310,8 +319,28 @@ const Chat = () => {
     return partnerId === chatUserIdRef.current;
   };
 
+  const markAsRead = () => {
+    if (chatUser) socket?.emit("mark-messages-read", { senderId: chatUser.id });
+  };
+
+  // Messages that arrived while the tab was in the background
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") markAsRead();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () =>
+      document.removeEventListener("visibilitychange", handleVisibility);
+  }, [socket, chatUser]);
+
   const handleNewMessage = (message: Message) => {
     if (!isInThisChat(message)) return;
+    if (
+      message.senderId === chatUser?.id &&
+      document.visibilityState === "visible"
+    ) {
+      markAsRead();
+    }
     setMessages((prev) => mergeMessages(prev, [message]));
   };
 
@@ -431,7 +460,14 @@ const Chat = () => {
       prev.filter((m) => !(m.delivery && m.clientId === clientId)),
     );
 
-  const sendMessage = (e: React.FormEvent) => {
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    // Enter also confirms a suggestion when typing e.g. Japanese
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      sendMessage(e);
+    }
+  };
+
+  const sendMessage = (e: React.SyntheticEvent) => {
     e.preventDefault();
     const content = newMessage.trim();
     if (!content || !isConnected) return;
@@ -443,7 +479,7 @@ const Chat = () => {
 
   const sendImage = (imageUrl: string, publicId: string, caption?: string) => {
     sendNew({
-      content: caption || "📸 Image",
+      content: caption || "Photo",
       type: "image",
       imageUrl,
       publicId,
@@ -454,7 +490,7 @@ const Chat = () => {
 
   const sendVoiceMessage = (recording: Blob, duration: number) => {
     sendNew({
-      content: `🎵 Voice message (${Math.floor(duration / 60)}:${(duration % 60).toString().padStart(2, "0")})`,
+      content: `Voice message (${formatDuration(duration)})`,
       type: "voice",
       audioUrl: URL.createObjectURL(recording),
       upload: recording,
@@ -465,9 +501,18 @@ const Chat = () => {
 
   const addEmoji = (emoji: string) => {
     setNewMessage((prev) => prev + emoji);
+    inputRef.current?.focus();
   };
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Grow with the text, up to the limit set in the styles
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.style.height = "auto";
+    input.style.height = `${input.scrollHeight + 2}px`;
+  }, [newMessage]);
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setNewMessage(e.target.value);
 
     // Handle typing indicator
@@ -521,141 +566,164 @@ const Chat = () => {
     });
   };
 
-  const formatTime = (timestamp: string) => {
-    return new Date(timestamp).toLocaleTimeString("en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
+  if (!chatUser) return <NoPartner />;
 
-  const formatDate = (timestamp: string) => {
-    const date = new Date(timestamp);
-    const today = new Date();
-    const yesterday = new Date(today);
-    yesterday.setDate(today.getDate() - 1);
+  const isOwn = (message: Message) => message.senderId === currentUser?.id;
 
-    if (date.toDateString() === today.toDateString()) {
-      return "Today";
-    } else if (date.toDateString() === yesterday.toDateString()) {
-      return "Yesterday";
-    } else {
-      return date.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year:
-          date.getFullYear() === today.getFullYear() ? undefined : "numeric",
-      });
-    }
-  };
+  const renderMessage = (message: Message, index: number) => {
+    const previous = messages[index - 1];
+    const next = messages[index + 1];
+    const startsDay =
+      !previous || dayOf(previous.timestamp) !== dayOf(message.timestamp);
+    const startsGroup = startsDay || !isSameGroup(previous, message);
+    const endsGroup =
+      !next ||
+      dayOf(next.timestamp) !== dayOf(message.timestamp) ||
+      !isSameGroup(message, next);
+    const own = isOwn(message);
 
-  // Group messages by date
-  const groupedMessages = messages.reduce(
-    (groups: { [key: string]: Message[] }, message) => {
-      const date = new Date(message.timestamp).toDateString();
-      if (!groups[date]) {
-        groups[date] = [];
-      }
-      groups[date].push(message);
-      return groups;
-    },
-    {},
-  );
-
-  if (!chatUser) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-purple-50 flex items-center justify-center">
-        <div className="text-center">
-          <h2 className="text-xl font-semibold mb-2">Opening chat...</h2>
-          <Button onClick={() => navigate("/dashboard")}>
-            Return to Dashboard
-          </Button>
+      <li key={message.id}>
+        {startsDay && (
+          <p className="pb-2 pt-6 text-center text-xs font-medium text-muted-foreground">
+            {formatDay(message.timestamp)}
+          </p>
+        )}
+        <div
+          className={cn(
+            "flex flex-col",
+            own ? "items-end" : "items-start",
+            startsGroup ? "mt-4" : "mt-1",
+          )}
+        >
+          <div
+            className={cn(
+              "max-w-[85%] overflow-hidden rounded-2xl sm:max-w-[70%]",
+              own
+                ? "bg-primary text-primary-foreground"
+                : "border bg-card text-card-foreground",
+              // The last bubble of a group points to its sender
+              endsGroup && (own ? "rounded-br-md" : "rounded-bl-md"),
+              message.type === "image" && "p-1",
+              message.delivery === "sending" && "opacity-70",
+            )}
+          >
+            {message.type === "image" ? (
+              <ChatImage
+                imageUrl={message.imageUrl || message.content}
+                caption={message.caption}
+              />
+            ) : message.type === "voice" ? (
+              <VoiceMessage
+                audioUrl={message.audioUrl || message.content}
+                duration={message.duration || 0}
+                isOwn={own}
+              />
+            ) : (
+              <p className="whitespace-pre-wrap break-words px-3.5 py-2 text-[15px] leading-snug">
+                {message.content}
+              </p>
+            )}
+          </div>
+
+          {message.delivery === "sending" && (
+            <p className="mt-1 px-1 text-xs text-muted-foreground">
+              Sending...
+            </p>
+          )}
+          {message.delivery === "failed" && (
+            <div
+              role="alert"
+              className="mt-1 flex flex-wrap items-center justify-end gap-x-3 px-1 text-xs text-destructive"
+            >
+              <span>Not sent. {message.error}</span>
+              <button
+                type="button"
+                className="font-semibold underline underline-offset-2"
+                onClick={() => deliver(message)}
+              >
+                Retry
+              </button>
+              <button
+                type="button"
+                className="font-semibold underline underline-offset-2"
+                onClick={() => discardUnsent(message.clientId!)}
+              >
+                Delete
+              </button>
+            </div>
+          )}
+          {endsGroup && !message.delivery && (
+            <time
+              dateTime={message.timestamp}
+              className="mt-1 px-1 text-xs text-muted-foreground"
+            >
+              {formatTime(message.timestamp)}
+            </time>
+          )}
         </div>
-      </div>
+      </li>
     );
-  }
+  };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-purple-50">
-      {/* Chat Header */}
-      <div className="bg-white/80 backdrop-blur-sm border-b border-gray-200">
-        <div className="max-w-4xl mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-4">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => navigate("/dashboard")}
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </Button>
-              <div className="flex items-center space-x-3">
-                <div className="relative">
-                  <Avatar className="w-10 h-10">
-                    <AvatarImage src={chatUser.avatar} />
-                    <AvatarFallback>
-                      {chatUser.username[0].toUpperCase()}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div
-                    className={`absolute -bottom-1 -right-1 w-3 h-3 rounded-full border-2 border-white ${
-                      isOnline ? "bg-green-500" : "bg-gray-400"
-                    }`}
-                  />
-                </div>
-                <div>
-                  <h2 className="font-semibold text-gray-900">
-                    {chatUser.username}
-                  </h2>
-                  <p className="text-sm text-gray-500">
-                    {!isConnected
-                      ? "Connecting..."
-                      : isOnline
-                        ? "Online"
-                        : "Offline"}
-                    {partnerTyping && " • typing..."}
-                  </p>
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center space-x-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={startVideoCall}
-                disabled={!isConnected}
-                title="Start video call"
-              >
-                <Video className="w-4 h-4 sm:mr-2" />
-                <span className="hidden sm:inline">Video</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={startVoiceCall}
-                disabled={!isConnected}
-                title="Start voice call"
-              >
-                <Phone className="w-4 h-4 sm:mr-2" />
-                <span className="hidden sm:inline">Call</span>
-              </Button>
-              <Button variant="ghost" size="sm">
-                <MoreVertical className="w-4 h-4" />
-              </Button>
-            </div>
-          </div>
+    <>
+      <header className="flex h-16 shrink-0 items-center gap-3 border-b bg-card px-2 sm:px-4">
+        <IconButton
+          label="Back to messages"
+          onClick={() => navigate("/messages")}
+          className="lg:hidden"
+        >
+          <ArrowLeft />
+        </IconButton>
+        <UserAvatar user={chatUser} online={isOnline} />
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate font-semibold leading-tight">
+            {chatUser.username}
+          </h1>
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            {partnerTyping ? "Typing..." : isOnline ? "Online" : "Offline"}
+          </p>
         </div>
-      </div>
+        <IconButton
+          label="Voice call"
+          onClick={startVoiceCall}
+          disabled={!isConnected}
+        >
+          <Phone />
+        </IconButton>
+        <IconButton
+          label="Video call"
+          onClick={startVideoCall}
+          disabled={!isConnected}
+        >
+          <Video />
+        </IconButton>
+      </header>
 
-      {/* Chat Messages */}
-      <div className="max-w-4xl mx-auto px-2 sm:px-4 py-3 sm:py-6 h-[calc(100vh-80px)]">
-        <Card className="border-0 shadow-lg bg-white/80 backdrop-blur-sm h-full flex flex-col">
-          <CardContent className="relative flex-1 p-0 overflow-hidden">
-            <ScrollArea
-              className="h-full p-2 sm:p-4 [&>[data-radix-scroll-area-viewport]]:[overflow-anchor:none]"
-              onScrollCapture={handleScroll}
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={viewportRef}
+          onScroll={handleScroll}
+          className="h-full overflow-y-auto px-4 pb-4 [overflow-anchor:none]"
+        >
+          {isLoadingHistory ? (
+            <p
+              role="status"
+              className="py-16 text-center text-sm text-muted-foreground"
             >
-              {hasOlder && !isLoadingHistory && (
-                <div className="flex justify-center mb-4">
+              Loading messages...
+            </p>
+          ) : messages.length === 0 ? (
+            <EmptyState
+              icon={MessageSquare}
+              title="No messages yet"
+              description={`Say hello to ${chatUser.username}.`}
+            />
+          ) : (
+            <div className="mx-auto max-w-3xl">
+              {hasOlder && (
+                <div className="flex justify-center pt-4">
                   <Button
                     variant="ghost"
                     size="sm"
@@ -666,222 +734,81 @@ const Chat = () => {
                   </Button>
                 </div>
               )}
-              {isLoadingHistory ? (
-                <div className="flex items-center justify-center h-full">
-                  <div className="text-center">
-                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto mb-4"></div>
-                    <p className="text-gray-500">Loading chat history...</p>
-                  </div>
-                </div>
-              ) : Object.keys(groupedMessages).length === 0 ? (
-                <div className="flex items-center justify-center h-full">
-                  <div className="text-center">
-                    <MessageCircle className="w-12 h-12 text-gray-400 mx-auto mb-4" />
-                    <h3 className="text-lg font-medium text-gray-900 mb-2">
-                      Start your conversation
-                    </h3>
-                    <p className="text-gray-500">
-                      Send a message to begin chatting with {chatUser?.username}
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                Object.entries(groupedMessages).map(([date, dayMessages]) => (
-                  <div key={date} className="mb-6">
-                    {/* Date Separator */}
-                    <div className="flex items-center justify-center mb-4">
-                      <div className="bg-gray-100 rounded-full px-3 py-1">
-                        <span className="text-xs text-gray-500 font-medium">
-                          {formatDate(dayMessages[0].timestamp)}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Messages for this date */}
-                    {dayMessages.map((message) => (
-                      <div
-                        key={message.id}
-                        className={`mb-4 flex flex-col ${
-                          message.senderId === currentUser?.id
-                            ? "items-end"
-                            : "items-start"
-                        }`}
-                      >
-                        {message.type === "image" ? (
-                          // Image Message
-                          <div
-                            className={`${
-                              message.senderId === currentUser?.id
-                                ? "bg-gradient-to-r from-indigo-500 to-purple-600 text-white p-2 rounded-lg"
-                                : ""
-                            }`}
-                          >
-                            <ChatImage
-                              imageUrl={message.imageUrl || message.content}
-                              caption={message.caption}
-                              timestamp={message.timestamp}
-                              isOwn={message.senderId === currentUser?.id}
-                            />
-                          </div>
-                        ) : message.type === "voice" ? (
-                          // Voice Message
-                          <VoiceMessage
-                            audioUrl={message.audioUrl || message.content}
-                            duration={message.duration || 0}
-                            timestamp={message.timestamp}
-                            isOwn={message.senderId === currentUser?.id}
-                          />
-                        ) : (
-                          // Text Message
-                          <div
-                            className={`max-w-[85%] sm:max-w-md px-4 py-2 rounded-lg ${
-                              message.senderId === currentUser?.id
-                                ? "bg-gradient-to-r from-indigo-500 to-purple-600 text-white"
-                                : "bg-gray-100 text-gray-900"
-                            }`}
-                          >
-                            <p className="text-sm whitespace-pre-wrap break-words">
-                              {message.content}
-                            </p>
-                            <p
-                              className={`text-xs mt-1 ${
-                                message.senderId === currentUser?.id
-                                  ? "text-indigo-100"
-                                  : "text-gray-500"
-                              }`}
-                            >
-                              {formatTime(message.timestamp)}
-                            </p>
-                          </div>
-                        )}
-                        {message.delivery === "sending" && (
-                          <p className="text-xs text-gray-400 mt-1">
-                            Sending...
-                          </p>
-                        )}
-                        {message.delivery === "failed" && (
-                          <div
-                            role="alert"
-                            className="flex flex-wrap items-center justify-end gap-x-3 text-xs text-red-600 mt-1"
-                          >
-                            <span>Not sent. {message.error}</span>
-                            <button
-                              type="button"
-                              className="font-semibold underline"
-                              onClick={() => deliver(message)}
-                            >
-                              Retry
-                            </button>
-                            <button
-                              type="button"
-                              className="font-semibold underline"
-                              onClick={() => discardUnsent(message.clientId!)}
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                ))
-              )}
-
-              {/* Typing Indicator */}
-              {partnerTyping && (
-                <div className="flex justify-start mb-4">
-                  <div className="bg-gray-100 rounded-lg px-4 py-2">
-                    <div className="flex space-x-1">
-                      <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" />
-                      <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce delay-75" />
-                      <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce delay-150" />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div ref={messagesEndRef} />
-            </ScrollArea>
-            {hasUnseen && (
-              <Button
-                size="sm"
-                onClick={scrollToBottom}
-                className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full shadow-lg"
-              >
-                New messages ↓
-              </Button>
-            )}
-          </CardContent>
-
-          {/* Message Input */}
-          <div className="p-4 border-t border-gray-200">
-            <form
-              onSubmit={sendMessage}
-              className="flex items-center space-x-2"
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="text-gray-500"
-                onClick={() => setShowImageUpload(true)}
-                disabled={!isConnected}
-                title="Send image"
-              >
-                <ImageIcon className="w-4 h-4" />
-              </Button>
-              <div className="flex-1 relative">
-                <Input
-                  value={newMessage}
-                  onChange={handleInputChange}
-                  placeholder={
-                    isConnected ? "Type a message..." : "Connecting..."
-                  }
-                  className="pr-20"
-                  maxLength={MAX_MESSAGE_LENGTH}
-                  disabled={!isConnected}
-                />
-                <div className="absolute right-2 top-1/2 transform -translate-y-1/2 flex items-center space-x-1">
-                  <EmojiPicker onEmojiSelect={addEmoji} />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="text-gray-500 h-6 w-6 p-0"
-                    onClick={() => setShowVoiceRecorder(true)}
-                    disabled={!isConnected}
-                    title="Record voice message"
-                  >
-                    <Mic className="w-4 h-4" />
-                  </Button>
-                </div>
-              </div>
-              <Button
-                type="submit"
-                disabled={!newMessage.trim() || !isConnected}
-                className="bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700"
-              >
-                <Send className="w-4 h-4" />
-              </Button>
-            </form>
-          </div>
-
-          {/* Image Upload Modal */}
-          <ImageUpload
-            isOpen={showImageUpload}
-            onClose={() => setShowImageUpload(false)}
-            onImageSend={sendImage}
-          />
-
-          {/* Voice Recorder Modal */}
-          <VoiceRecorder
-            isOpen={showVoiceRecorder}
-            onClose={() => setShowVoiceRecorder(false)}
-            onVoiceSend={sendVoiceMessage}
-          />
-        </Card>
+              <ul>{messages.map(renderMessage)}</ul>
+            </div>
+          )}
+        </div>
+        {hasUnseen && (
+          <Button
+            size="sm"
+            onClick={scrollToBottom}
+            className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full shadow-lg"
+          >
+            <ArrowDown />
+            New messages
+          </Button>
+        )}
       </div>
-    </div>
+
+      <form
+        onSubmit={sendMessage}
+        className="shrink-0 border-t bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      >
+        <div className="mx-auto flex max-w-3xl items-end gap-1">
+          <IconButton
+            label="Send a photo"
+            onClick={() => setShowImageUpload(true)}
+            disabled={!isConnected}
+            className="shrink-0 text-muted-foreground"
+          >
+            <ImagePlus />
+          </IconButton>
+          <EmojiPicker onEmojiSelect={addEmoji} />
+          <Textarea
+            ref={inputRef}
+            rows={1}
+            value={newMessage}
+            onChange={handleInputChange}
+            onKeyDown={handleKeyDown}
+            aria-label={`Message ${chatUser.username}`}
+            placeholder="Write a message"
+            maxLength={MAX_MESSAGE_LENGTH}
+            className="max-h-36 min-h-10 flex-1 resize-none bg-background py-2"
+          />
+          {newMessage.trim() ? (
+            <Button
+              type="submit"
+              size="icon"
+              aria-label="Send"
+              disabled={!isConnected}
+              className="ml-1 shrink-0"
+            >
+              <SendHorizontal />
+            </Button>
+          ) : (
+            <IconButton
+              label="Record a voice message"
+              onClick={() => setShowVoiceRecorder(true)}
+              disabled={!isConnected}
+              className="ml-1 shrink-0 text-muted-foreground"
+            >
+              <Mic />
+            </IconButton>
+          )}
+        </div>
+      </form>
+
+      <ImageUpload
+        isOpen={showImageUpload}
+        onClose={() => setShowImageUpload(false)}
+        onImageSend={sendImage}
+      />
+      <VoiceRecorder
+        isOpen={showVoiceRecorder}
+        onClose={() => setShowVoiceRecorder(false)}
+        onVoiceSend={sendVoiceMessage}
+      />
+    </>
   );
 };
 

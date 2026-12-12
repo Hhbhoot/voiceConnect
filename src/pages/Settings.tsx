@@ -1,23 +1,8 @@
-import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
-import { Slider } from "@/components/ui/slider";
-import { Label } from "@/components/ui/label";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Separator } from "@/components/ui/separator";
-import {
-  ArrowLeft,
-  Phone,
-  User as UserIcon,
-  Volume2,
-  Mic,
-  Bell,
-  Shield,
-  Info,
-  Settings as SettingsIcon,
-} from "lucide-react";
+import { useTheme } from "next-themes";
+import { LogOut } from "lucide-react";
+import { useState } from "react";
+import PageHeader from "@/components/PageHeader";
+import UserAvatar from "@/components/UserAvatar";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,8 +14,14 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/use-toast";
-import { authService, type User } from "@/services/auth";
+import { useSignOut } from "@/hooks/use-sign-out";
+import { authService } from "@/services/auth";
 import { notificationService } from "@/services/notifications";
 import { disablePush, enablePush } from "@/services/push";
 import {
@@ -39,6 +30,64 @@ import {
   type Settings as AppSettings,
 } from "@/services/settings";
 
+const Section = ({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) => (
+  <section>
+    <h2 className="mb-2 px-1 text-sm font-medium text-muted-foreground">
+      {title}
+    </h2>
+    <div className="divide-y rounded-lg border bg-card">{children}</div>
+  </section>
+);
+
+interface RowProps {
+  id?: string; // Of the control, to connect it to its label
+  label: string;
+  description?: React.ReactNode;
+  children: React.ReactNode;
+}
+
+const Row = ({ id, label, description, children }: RowProps) => (
+  <div className="flex items-center justify-between gap-6 p-4">
+    <div className="min-w-0">
+      <Label htmlFor={id} id={id && `${id}-label`} className="leading-normal">
+        {label}
+      </Label>
+      {description && (
+        <div className="text-sm text-muted-foreground">{description}</div>
+      )}
+    </div>
+    <div className="shrink-0">{children}</div>
+  </div>
+);
+
+interface VolumeRowProps {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+}
+
+const VolumeRow = ({ label, value, onChange }: VolumeRowProps) => (
+  <div className="p-4">
+    <div className="mb-3 flex items-center justify-between text-sm">
+      <span className="font-medium">{label}</span>
+      <span className="tabular-nums text-muted-foreground">{value}%</span>
+    </div>
+    <Slider
+      aria-label={label}
+      value={[value]}
+      onValueChange={([next]) => onChange(next)}
+      max={100}
+      step={5}
+    />
+  </div>
+);
+
 // iPhones and iPads only allow notifications for apps on the home screen
 const needsInstall =
   !("Notification" in window) &&
@@ -46,19 +95,11 @@ const needsInstall =
     (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 
 const Settings = () => {
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const currentUser = authService.getCurrentUser();
+  const signOut = useSignOut();
+  const { theme, setTheme } = useTheme();
   const [settings, setSettings] = useState<AppSettings>(getSettings);
-  const navigate = useNavigate();
   const { toast } = useToast();
-
-  useEffect(() => {
-    const user = authService.getCurrentUser();
-    if (!user) {
-      navigate("/");
-      return;
-    }
-    setCurrentUser(user);
-  }, [navigate]);
 
   const updateSettings = (changes: Partial<AppSettings>) => {
     const updated = { ...settings, ...changes };
@@ -88,192 +129,98 @@ const Settings = () => {
     } catch (error) {
       console.error("Clear call history error:", error);
       toast({
-        title: "Error",
-        description: "Failed to clear call history. Please try again.",
+        title: "Call history was not cleared",
+        description: "Please try again.",
         variant: "destructive",
       });
     }
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-purple-50">
-      {/* Header */}
-      <div className="bg-white/80 backdrop-blur-sm border-b border-gray-200">
-        <div className="max-w-4xl mx-auto px-4 py-4">
-          <div className="flex items-center space-x-4">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => navigate("/dashboard")}
-            >
-              <ArrowLeft className="w-4 h-4" />
+    <>
+      <PageHeader title="Settings" />
+      <div className="flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-2xl space-y-8 px-4 py-6 sm:px-6">
+          <section className="flex items-center gap-4 rounded-lg border bg-card p-4">
+            <UserAvatar user={currentUser} size="lg" />
+            <p className="min-w-0 flex-1 truncate text-lg font-semibold">
+              {currentUser?.username}
+            </p>
+            <Button variant="outline" onClick={signOut}>
+              <LogOut />
+              Sign out
             </Button>
-            <div className="flex items-center space-x-3">
-              <div className="w-8 h-8 bg-gradient-to-r from-indigo-600 to-purple-600 rounded-full flex items-center justify-center">
-                <SettingsIcon className="w-4 h-4 text-white" />
-              </div>
-              <h1 className="text-xl font-bold text-gray-900">Settings</h1>
-            </div>
-          </div>
-        </div>
-      </div>
+          </section>
 
-      <div className="max-w-4xl mx-auto px-4 py-6 space-y-6">
-        {/* Profile Section */}
-        <Card className="border-0 shadow-lg bg-white/80 backdrop-blur-sm">
-          <CardHeader>
-            <CardTitle className="flex items-center space-x-2">
-              <UserIcon className="w-5 h-5" />
-              <span>Profile</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center space-x-4">
-              <Avatar className="w-16 h-16">
-                <AvatarImage src={currentUser?.avatar} />
-                <AvatarFallback className="text-xl bg-gradient-to-r from-indigo-500 to-purple-500 text-white">
-                  {currentUser?.username?.[0]?.toUpperCase()}
-                </AvatarFallback>
-              </Avatar>
-              <div>
-                <h3 className="text-lg font-semibold text-gray-900">
-                  {currentUser?.username}
-                </h3>
-                <p className="text-gray-500">Online</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+          <Section title="Appearance">
+            <Row label="Theme">
+              <Tabs value={theme} onValueChange={setTheme}>
+                <TabsList aria-label="Theme">
+                  <TabsTrigger value="light">Light</TabsTrigger>
+                  <TabsTrigger value="dark">Dark</TabsTrigger>
+                  <TabsTrigger value="system">Auto</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </Row>
+          </Section>
 
-        {/* Audio Settings */}
-        <Card className="border-0 shadow-lg bg-white/80 backdrop-blur-sm">
-          <CardHeader>
-            <CardTitle className="flex items-center space-x-2">
-              <Volume2 className="w-5 h-5" />
-              <span>Audio Settings</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            {/* Microphone Volume */}
-            <div className="space-y-3">
-              <div className="flex items-center space-x-2">
-                <Mic className="w-4 h-4 text-gray-600" />
-                <Label>Microphone Volume</Label>
-                <span className="text-sm text-gray-500 ml-auto">
-                  {settings.micVolume}%
-                </span>
-              </div>
-              <Slider
-                value={[settings.micVolume]}
-                onValueChange={([micVolume]) => updateSettings({ micVolume })}
-                max={100}
-                step={1}
-                className="w-full"
-              />
-            </div>
-
-            <Separator />
-
-            {/* Speaker Volume */}
-            <div className="space-y-3">
-              <div className="flex items-center space-x-2">
-                <Volume2 className="w-4 h-4 text-gray-600" />
-                <Label>Speaker Volume</Label>
-                <span className="text-sm text-gray-500 ml-auto">
-                  {settings.speakerVolume}%
-                </span>
-              </div>
-              <Slider
-                value={[settings.speakerVolume]}
-                onValueChange={([speakerVolume]) =>
-                  updateSettings({ speakerVolume })
-                }
-                max={100}
-                step={1}
-                className="w-full"
-              />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Call Settings */}
-        <Card className="border-0 shadow-lg bg-white/80 backdrop-blur-sm">
-          <CardHeader>
-            <CardTitle className="flex items-center space-x-2">
-              <Phone className="w-5 h-5" />
-              <span>Call Settings</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="space-y-1">
-                <Label>Enable Notifications</Label>
-                <p className="text-sm text-gray-500">
-                  Get notified about calls and messages, even when the app is
-                  closed
-                </p>
-                {needsInstall && (
-                  <p className="text-sm text-amber-700">
-                    On iPhone and iPad, first add this app to your home screen:
-                    tap Share, then Add to Home Screen.
-                  </p>
-                )}
-              </div>
+          <Section title="Notifications and calls">
+            <Row
+              id="notifications"
+              label="Notifications"
+              description={
+                <>
+                  Calls and messages, even when the app is closed.
+                  {needsInstall && (
+                    <span className="mt-1 block text-foreground">
+                      On iPhone and iPad, first add this app to your home
+                      screen: tap Share, then Add to Home Screen.
+                    </span>
+                  )}
+                </>
+              }
+            >
               <Switch
+                id="notifications"
                 checked={settings.notifications}
                 onCheckedChange={toggleNotifications}
               />
-            </div>
-
-            <Separator />
-
-            <div className="flex items-center justify-between">
-              <div className="space-y-1">
-                <Label>Auto Answer</Label>
-                <p className="text-sm text-gray-500">
-                  Answer voice calls automatically after 2 seconds
-                </p>
-              </div>
+            </Row>
+            <Row
+              id="auto-answer"
+              label="Auto answer"
+              description="Answers voice calls after 2 seconds."
+            >
               <Switch
+                id="auto-answer"
                 checked={settings.autoAnswer}
                 onCheckedChange={(autoAnswer) => updateSettings({ autoAnswer })}
               />
-            </div>
-          </CardContent>
-        </Card>
+            </Row>
+          </Section>
 
-        {/* Privacy & Security */}
-        <Card className="border-0 shadow-lg bg-white/80 backdrop-blur-sm">
-          <CardHeader>
-            <CardTitle className="flex items-center space-x-2">
-              <Shield className="w-5 h-5" />
-              <span>Privacy & Security</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="space-y-1">
-                <Label>Encrypted Calls</Label>
-                <p className="text-sm text-gray-500">
-                  Audio and video are encrypted between you and the other person
-                </p>
-              </div>
-              <div className="w-3 h-3 bg-green-500 rounded-full" />
-            </div>
+          <Section title="Sound in calls">
+            <VolumeRow
+              label="Microphone"
+              value={settings.micVolume}
+              onChange={(micVolume) => updateSettings({ micVolume })}
+            />
+            <VolumeRow
+              label="Speaker"
+              value={settings.speakerVolume}
+              onChange={(speakerVolume) => updateSettings({ speakerVolume })}
+            />
+          </Section>
 
-            <Separator />
-
-            <div className="flex items-center justify-between">
-              <div className="space-y-1">
-                <Label>Call History</Label>
-                <p className="text-sm text-gray-500">
-                  Removes calls from your history only
-                </p>
-              </div>
+          <Section title="Privacy">
+            <Row
+              label="Call history"
+              description="Clears your own list. The people you called keep theirs."
+            >
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button variant="outline" size="sm">
-                    Clear History
+                    Clear
                   </Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent>
@@ -289,37 +236,16 @@ const Settings = () => {
                   <AlertDialogFooter>
                     <AlertDialogCancel>Cancel</AlertDialogCancel>
                     <AlertDialogAction onClick={clearCallHistory}>
-                      Clear History
+                      Clear history
                     </AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* About */}
-        <Card className="border-0 shadow-lg bg-white/80 backdrop-blur-sm">
-          <CardHeader>
-            <CardTitle className="flex items-center space-x-2">
-              <Info className="w-5 h-5" />
-              <span>About</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2 text-sm text-gray-600">
-              <p>
-                <strong>VoiceConnect</strong> v1.0.0
-              </p>
-              <p>
-                A modern voice calling application built with React and WebRTC
-              </p>
-              <p>© 2024 VoiceConnect. All rights reserved.</p>
-            </div>
-          </CardContent>
-        </Card>
+            </Row>
+          </Section>
+        </div>
       </div>
-    </div>
+    </>
   );
 };
 

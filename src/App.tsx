@@ -1,85 +1,79 @@
+import { ThemeProvider } from "next-themes";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import AppLayout from "@/components/AppLayout";
 import { Toaster } from "@/components/ui/toaster";
-import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import Login from "./pages/Login";
-import Register from "./pages/Register";
-import Dashboard from "./pages/Dashboard";
+import { ChatNotificationProvider } from "./contexts/ChatNotificationContext";
+import { IncomingCallProvider } from "./contexts/IncomingCallContext";
+import { SocketProvider } from "./contexts/SocketContext";
 import Call from "./pages/Call";
 import Chat from "./pages/Chat";
-import ChatHistory from "./pages/ChatHistory";
+import Dashboard from "./pages/Dashboard";
 import History from "./pages/History";
-import Settings from "./pages/Settings";
+import Login from "./pages/Login";
+import { MessagesLayout, NoChatSelected } from "./pages/Messages";
 import NotFound from "./pages/NotFound";
+import Register from "./pages/Register";
+import Settings from "./pages/Settings";
 import { authService } from "./services/auth";
-import { SocketProvider } from "./contexts/SocketContext";
-import { IncomingCallProvider } from "./contexts/IncomingCallContext";
-import { ChatNotificationProvider } from "./contexts/ChatNotificationContext";
-
-const queryClient = new QueryClient();
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   return authService.isAuthenticated() ? children : <Navigate to="/" replace />;
 };
 
+// Signed-in users do not need the sign in and sign up pages
+const GuestRoute = ({ children }: { children: React.ReactNode }) => {
+  return authService.isAuthenticated() ? (
+    <Navigate to="/dashboard" replace />
+  ) : (
+    children
+  );
+};
+
 const App = () => (
-  <QueryClientProvider client={queryClient}>
-    <TooltipProvider>
-      <Toaster />
-      <Sonner />
+  <ThemeProvider attribute="class" defaultTheme="system">
+    <TooltipProvider delayDuration={400}>
       <BrowserRouter>
         <SocketProvider>
           <IncomingCallProvider>
             <ChatNotificationProvider>
               <Routes>
-                <Route path="/" element={<Login />} />
-                <Route path="/register" element={<Register />} />
                 <Route
-                  path="/dashboard"
+                  path="/"
                   element={
-                    <ProtectedRoute>
-                      <Dashboard />
-                    </ProtectedRoute>
+                    <GuestRoute>
+                      <Login />
+                    </GuestRoute>
                   }
                 />
+                <Route
+                  path="/register"
+                  element={
+                    <GuestRoute>
+                      <Register />
+                    </GuestRoute>
+                  }
+                />
+                <Route
+                  element={
+                    <ProtectedRoute>
+                      <AppLayout />
+                    </ProtectedRoute>
+                  }
+                >
+                  <Route path="/dashboard" element={<Dashboard />} />
+                  <Route element={<MessagesLayout />}>
+                    <Route path="/messages" element={<NoChatSelected />} />
+                    <Route path="/chat" element={<Chat />} />
+                  </Route>
+                  <Route path="/history" element={<History />} />
+                  <Route path="/settings" element={<Settings />} />
+                </Route>
                 <Route
                   path="/call"
                   element={
                     <ProtectedRoute>
                       <Call />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/chat"
-                  element={
-                    <ProtectedRoute>
-                      <Chat />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/messages"
-                  element={
-                    <ProtectedRoute>
-                      <ChatHistory />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/history"
-                  element={
-                    <ProtectedRoute>
-                      <History />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/settings"
-                  element={
-                    <ProtectedRoute>
-                      <Settings />
                     </ProtectedRoute>
                   }
                 />
@@ -89,8 +83,9 @@ const App = () => (
           </IncomingCallProvider>
         </SocketProvider>
       </BrowserRouter>
+      <Toaster />
     </TooltipProvider>
-  </QueryClientProvider>
+  </ThemeProvider>
 );
 
 export default App;

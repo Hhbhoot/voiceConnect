@@ -1,28 +1,25 @@
 import { useState, useEffect, useRef } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import {
-  Phone,
-  PhoneOff,
   Mic,
   MicOff,
-  Volume2,
-  VolumeX,
-  Settings,
+  PhoneOff,
+  SwitchCamera,
   Video,
   VideoOff,
-  RotateCcw,
-  Maximize,
-  Minimize,
+  Volume2,
+  VolumeX,
+  type LucideIcon,
 } from "lucide-react";
-import { webrtcService } from "@/services/webrtc";
-import { useSocket } from "@/contexts/SocketContext";
-import { authService, type User } from "@/services/auth";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import ConnectionBanner from "@/components/ConnectionBanner";
+import UserAvatar from "@/components/UserAvatar";
 import { useToast } from "@/components/ui/use-toast";
+import { useSocket } from "@/contexts/SocketContext";
+import { formatDuration } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { authService, type User } from "@/services/auth";
 import { getSettings } from "@/services/settings";
+import { webrtcService } from "@/services/webrtc";
 
 interface CallState {
   targetUser: User;
@@ -31,11 +28,49 @@ interface CallState {
   isVideoCall?: boolean;
 }
 
+// Phones and tablets have a front and a back camera
+const hasTouch = window.matchMedia("(pointer: coarse)").matches;
+
 const UNAVAILABLE_MESSAGES: Record<string, string> = {
   offline: "is offline right now",
   busy: "is on another call",
   "no-answer": "didn't answer",
 };
+
+interface ControlProps {
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void;
+  isOff?: boolean; // Switched off, e.g. a muted microphone
+  className?: string;
+}
+
+const Control = ({
+  icon: Icon,
+  label,
+  onClick,
+  isOff = false,
+  className,
+}: ControlProps) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className="group flex w-16 flex-col items-center gap-2 rounded-md text-xs text-white/80 focus-visible:outline-none"
+  >
+    <span
+      className={cn(
+        "flex h-14 w-14 items-center justify-center rounded-full transition-colors group-focus-visible:ring-2 group-focus-visible:ring-white",
+        isOff
+          ? "bg-white text-slate-900 group-hover:bg-white/90"
+          : "bg-white/15 text-white group-hover:bg-white/25",
+        className,
+      )}
+    >
+      <Icon className="h-6 w-6" aria-hidden />
+    </span>
+    {label}
+  </button>
+);
 
 const Call = () => {
   const state = useLocation().state as CallState | null;
@@ -63,10 +98,8 @@ const CallScreen = ({
   const [isVideoOn, setIsVideoOn] = useState(isVideoCall);
   const [isSpeakerOn, setIsSpeakerOn] = useState(true);
   const [callDuration, setCallDuration] = useState(0);
-  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const durationInterval = useRef<NodeJS.Timeout>();
-  const localAudioRef = useRef<HTMLAudioElement>(null);
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
@@ -118,16 +151,6 @@ const CallScreen = ({
     }
   }, [isSpeakerOn]);
 
-  // Re-attach local stream when video is toggled on or camera is switched
-  useEffect(() => {
-    if (isVideoCall && isVideoOn && localVideoRef.current) {
-      const stream = webrtcService.getCurrentLocalStream();
-      if (stream) {
-        localVideoRef.current.srcObject = stream;
-      }
-    }
-  }, [isVideoOn, isVideoCall]);
-
   const initializeCall = async () => {
     try {
       await webrtcService.initializePeerConnection(handleConnectionFailed);
@@ -142,9 +165,6 @@ const CallScreen = ({
       // Setup local media
       if (isVideoCall && localVideoRef.current) {
         localVideoRef.current.srcObject = localStream;
-      }
-      if (localAudioRef.current) {
-        localAudioRef.current.srcObject = localStream;
       }
 
       await webrtcService.addLocalStreamToPeer();
@@ -176,8 +196,9 @@ const CallScreen = ({
       if (callEndedRef.current) return;
       console.error("Error initializing call:", error);
       toast({
-        title: "Call Error",
-        description: "Failed to initialize the call",
+        title: "Call could not start",
+        description:
+          "Allow access to the microphone and camera in your browser.",
         variant: "destructive",
       });
       endCall();
@@ -226,7 +247,7 @@ const CallScreen = ({
 
   const handleCallRejected = () => {
     toast({
-      title: "Call Rejected",
+      title: "Call declined",
       description: `${targetUser.username} declined your call`,
       variant: "destructive",
     });
@@ -293,15 +314,11 @@ const CallScreen = ({
       }
     } catch (error) {
       toast({
-        title: "Camera Error",
-        description: "Failed to switch camera",
+        title: "Could not switch camera",
+        description: "Please try again.",
         variant: "destructive",
       });
     }
-  };
-
-  const toggleFullscreen = () => {
-    setIsFullscreen(!isFullscreen);
   };
 
   // Releases the microphone, camera and connection
@@ -323,276 +340,115 @@ const CallScreen = ({
     navigate("/dashboard", { replace: true });
   };
 
-  const formatDuration = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
-  };
-
-  const getStatusColor = () => {
-    switch (callStatus) {
-      case "connecting":
-        return "bg-yellow-500";
-      case "connected":
-        return "bg-green-500";
-      case "ended":
-        return "bg-red-500";
-      default:
-        return "bg-gray-500";
-    }
-  };
-
-  const getStatusText = () => {
-    switch (callStatus) {
-      case "connecting":
-        return isIncoming ? "Answering..." : "Calling...";
-      case "connected":
-        return formatDuration(callDuration);
-      case "ended":
-        return "Call ended";
-      default:
-        return "Unknown";
-    }
-  };
+  const statusText = {
+    connecting: isIncoming ? "Connecting..." : "Calling...",
+    connected: formatDuration(callDuration),
+    ended: "Call ended",
+  }[callStatus];
+  const showsRemoteVideo = isVideoCall && callStatus === "connected";
 
   return (
-    <div
-      className={`min-h-screen bg-gradient-to-br from-indigo-900 via-purple-900 to-pink-900 ${isVideoCall ? "relative overflow-hidden" : "flex items-center justify-center p-4"}`}
-    >
-      {/* Hidden audio elements */}
-      <audio ref={localAudioRef} autoPlay muted />
+    <main className="dark fixed inset-0 flex flex-col bg-background text-white">
+      <ConnectionBanner />
       <audio ref={remoteAudioRef} autoPlay />
 
-      {isVideoCall ? (
-        // Video Call Layout
-        <div className="relative w-full h-full">
-          {/* Remote Video (Main) */}
-          <video
-            ref={remoteVideoRef}
-            autoPlay
-            playsInline
-            className={`w-full h-full object-cover ${isFullscreen ? "fixed inset-0 z-40" : ""}`}
-          />
-
-          {/* Local Video (Picture-in-Picture) */}
-          <div
-            className={`absolute ${isFullscreen ? "top-4 right-4 z-50" : "top-4 right-4"} w-32 h-24 bg-black rounded-lg overflow-hidden border-2 border-white/20 ${!isVideoOn ? "bg-gray-800" : ""}`}
-          >
-            {isVideoOn ? (
+      <div className="relative min-h-0 flex-1">
+        {isVideoCall && (
+          <>
+            <video
+              ref={remoteVideoRef}
+              autoPlay
+              playsInline
+              className={cn(
+                "absolute inset-0 h-full w-full object-contain",
+                !showsRemoteVideo && "invisible",
+              )}
+            />
+            <div className="absolute right-4 top-4 z-10 aspect-[3/4] w-24 overflow-hidden rounded-lg bg-slate-800 shadow-lg sm:aspect-video sm:w-52">
               <video
                 ref={localVideoRef}
                 autoPlay
                 playsInline
                 muted
-                className="w-full h-full object-cover transform scale-x-[-1]"
+                className={cn(
+                  "h-full w-full -scale-x-100 object-cover",
+                  !isVideoOn && "invisible",
+                )}
               />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center">
-                <VideoOff className="w-8 h-8 text-white/50" />
-              </div>
-            )}
-          </div>
-
-          {/* Video Call Controls Overlay */}
-          <div
-            className={`absolute bottom-0 left-0 right-0 ${isFullscreen ? "z-50" : ""} bg-gradient-to-t from-black/80 to-transparent p-6`}
-          >
-            {/* Status and User Info */}
-            <div className="flex items-center justify-between mb-6 text-white">
-              <div className="flex items-center space-x-3">
-                <Avatar className="w-10 h-10 ring-2 ring-white/20">
-                  <AvatarImage src={targetUser.avatar} />
-                  <AvatarFallback className="bg-gradient-to-r from-indigo-500 to-purple-500">
-                    {targetUser.username[0].toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <div>
-                  <h3 className="font-semibold">{targetUser.username}</h3>
-                  <Badge
-                    className={`${getStatusColor()} text-white border-0 text-xs`}
-                  >
-                    {getStatusText()}
-                  </Badge>
-                </div>
-              </div>
-              <Button
-                onClick={toggleFullscreen}
-                variant="ghost"
-                size="sm"
-                className="text-white hover:bg-white/20"
-              >
-                {isFullscreen ? (
-                  <Minimize className="w-5 h-5" />
-                ) : (
-                  <Maximize className="w-5 h-5" />
-                )}
-              </Button>
+              {!isVideoOn && (
+                <span className="absolute inset-0 flex items-center justify-center">
+                  <VideoOff className="h-6 w-6 text-white/60" aria-hidden />
+                  <span className="sr-only">Your camera is off</span>
+                </span>
+              )}
             </div>
+          </>
+        )}
 
-            {/* Video Call Controls */}
-            <div className="flex justify-center space-x-2 sm:space-x-4">
-              {/* Video Toggle */}
-              <Button
-                onClick={toggleVideo}
-                variant={isVideoOn ? "secondary" : "destructive"}
-                size="lg"
-                className="w-10 h-10 sm:w-14 sm:h-14 rounded-full p-0"
-              >
-                {isVideoOn ? (
-                  <Video className="w-5 h-5 sm:w-6 sm:h-6" />
-                ) : (
-                  <VideoOff className="w-5 h-5 sm:w-6 sm:h-6" />
-                )}
-              </Button>
+        {showsRemoteVideo ? (
+          <div className="absolute left-4 top-4 rounded-md bg-black/50 px-3 py-2">
+            <h1 className="text-sm font-medium">{targetUser.username}</h1>
+            <p className="text-sm tabular-nums text-white/70">{statusText}</p>
+          </div>
+        ) : (
+          <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
+            <div className="relative">
+              {callStatus === "connecting" && (
+                <span className="absolute inset-0 rounded-full bg-white/40 motion-safe:animate-pulse-ring" />
+              )}
+              <UserAvatar user={targetUser} size="xl" />
+            </div>
+            <h1 className="mt-8 text-2xl font-semibold">
+              {targetUser.username}
+            </h1>
+            <p
+              className="mt-2 tabular-nums text-white/70"
+              role={callStatus === "connected" ? undefined : "status"}
+            >
+              {statusText}
+            </p>
+          </div>
+        )}
+      </div>
 
-              {/* Mute Button */}
-              <Button
-                onClick={toggleMute}
-                variant={isMuted ? "destructive" : "secondary"}
-                size="lg"
-                className="w-10 h-10 sm:w-14 sm:h-14 rounded-full p-0"
-              >
-                {isMuted ? (
-                  <MicOff className="w-5 h-5 sm:w-6 sm:h-6" />
-                ) : (
-                  <Mic className="w-5 h-5 sm:w-6 sm:h-6" />
-                )}
-              </Button>
-
-              {/* End Call Button */}
-              <Button
-                onClick={() => endCall()}
-                variant="destructive"
-                size="lg"
-                className="w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-red-500 hover:bg-red-600 p-0"
-              >
-                <PhoneOff className="w-6 h-6 sm:w-8 sm:h-8" />
-              </Button>
-
-              {/* Switch Camera */}
-              <Button
+      <div className="flex shrink-0 justify-center gap-2 px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-6 sm:gap-4">
+        <Control
+          icon={isMuted ? MicOff : Mic}
+          label={isMuted ? "Unmute" : "Mute"}
+          onClick={toggleMute}
+          isOff={isMuted}
+        />
+        <Control
+          icon={isSpeakerOn ? Volume2 : VolumeX}
+          label={isSpeakerOn ? "Sound off" : "Sound on"}
+          onClick={toggleSpeaker}
+          isOff={!isSpeakerOn}
+        />
+        {isVideoCall && (
+          <>
+            <Control
+              icon={isVideoOn ? Video : VideoOff}
+              label={isVideoOn ? "Stop video" : "Start video"}
+              onClick={toggleVideo}
+              isOff={!isVideoOn}
+            />
+            {hasTouch && (
+              <Control
+                icon={SwitchCamera}
+                label="Flip"
                 onClick={switchCamera}
-                variant="secondary"
-                size="lg"
-                className="w-10 h-10 sm:w-14 sm:h-14 rounded-full p-0"
-              >
-                <RotateCcw className="w-5 h-5 sm:w-6 sm:h-6" />
-              </Button>
-
-              {/* Speaker Button */}
-              <Button
-                onClick={toggleSpeaker}
-                variant={isSpeakerOn ? "default" : "secondary"}
-                size="lg"
-                className="w-10 h-10 sm:w-14 sm:h-14 rounded-full p-0"
-              >
-                {isSpeakerOn ? (
-                  <Volume2 className="w-5 h-5 sm:w-6 sm:h-6" />
-                ) : (
-                  <VolumeX className="w-5 h-5 sm:w-6 sm:h-6" />
-                )}
-              </Button>
-            </div>
-          </div>
-
-          {/* Fallback when no remote video */}
-          {callStatus === "connected" && !isVideoCall && (
-            <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-indigo-900 via-purple-900 to-pink-900">
-              <div className="text-center text-white">
-                <Avatar className="w-24 h-24 sm:w-32 sm:h-32 mx-auto mb-4 ring-4 ring-white/20">
-                  <AvatarImage src={targetUser.avatar} />
-                  <AvatarFallback className="text-2xl bg-gradient-to-r from-indigo-500 to-purple-500">
-                    {targetUser.username[0].toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <h2 className="text-2xl font-bold">{targetUser.username}</h2>
-                <p className="text-white/70">Audio Only</p>
-              </div>
-            </div>
-          )}
-        </div>
-      ) : (
-        // Audio Only Call Layout (Original)
-        <Card className="w-full max-w-md border-0 shadow-2xl bg-white/10 backdrop-blur-md text-white">
-          <CardContent className="p-8 text-center">
-            {/* Status */}
-            <div className="mb-6">
-              <Badge
-                className={`${getStatusColor()} text-white border-0 px-3 py-1 text-sm`}
-              >
-                {getStatusText()}
-              </Badge>
-            </div>
-
-            {/* User Avatar */}
-            <div className="mb-6">
-              <Avatar className="w-24 h-24 sm:w-32 sm:h-32 mx-auto mb-4 ring-4 ring-white/20">
-                <AvatarImage src={targetUser.avatar} />
-                <AvatarFallback className="text-2xl bg-gradient-to-r from-indigo-500 to-purple-500">
-                  {targetUser.username[0].toUpperCase()}
-                </AvatarFallback>
-              </Avatar>
-              <h2 className="text-2xl font-bold mb-2">{targetUser.username}</h2>
-              <p className="text-white/70">
-                {callStatus === "connecting"
-                  ? isIncoming
-                    ? "Incoming call"
-                    : "Outgoing call"
-                  : "In call"}
-              </p>
-            </div>
-
-            {/* Call Controls */}
-            <div className="flex justify-center space-x-4 sm:space-x-6 mb-6">
-              {/* Mute Button */}
-              <Button
-                onClick={toggleMute}
-                variant={isMuted ? "destructive" : "secondary"}
-                size="lg"
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-full p-0"
-              >
-                {isMuted ? (
-                  <MicOff className="w-5 h-5 sm:w-6 sm:h-6" />
-                ) : (
-                  <Mic className="w-5 h-5 sm:w-6 sm:h-6" />
-                )}
-              </Button>
-
-              {/* End Call Button */}
-              <Button
-                onClick={() => endCall()}
-                variant="destructive"
-                size="lg"
-                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-red-500 hover:bg-red-600 p-0"
-              >
-                <PhoneOff className="w-6 h-6 sm:w-8 sm:h-8" />
-              </Button>
-
-              {/* Speaker Button */}
-              <Button
-                onClick={toggleSpeaker}
-                variant={isSpeakerOn ? "default" : "secondary"}
-                size="lg"
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-full p-0"
-              >
-                {isSpeakerOn ? (
-                  <Volume2 className="w-5 h-5 sm:w-6 sm:h-6" />
-                ) : (
-                  <VolumeX className="w-5 h-5 sm:w-6 sm:h-6" />
-                )}
-              </Button>
-            </div>
-
-            {/* Connection Info */}
-            {callStatus === "connected" && (
-              <div className="text-sm text-white/60">
-                <p>Connected • {isVideoCall ? "HD Video" : "HD Audio"}</p>
-              </div>
+              />
             )}
-          </CardContent>
-        </Card>
-      )}
-    </div>
+          </>
+        )}
+        <Control
+          icon={PhoneOff}
+          label="End"
+          onClick={() => endCall()}
+          className="bg-red-600 group-hover:bg-red-500"
+        />
+      </div>
+    </main>
   );
 };
 

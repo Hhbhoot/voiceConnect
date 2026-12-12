@@ -1,33 +1,15 @@
 import { API_CONFIG } from "@/config/env";
-import { authFetch, authService } from "./auth";
-
-interface Message {
-  id: string;
-  content: string;
-  sender: {
-    id: string;
-    username: string;
-    avatar: string;
-  };
-  recipient: {
-    id: string;
-    username: string;
-    avatar: string;
-  };
-  createdAt: string;
-  type: string;
-  status: string;
-}
+import { authFetch, authService, type User } from "./auth";
 
 export interface Conversation {
-  _id: string; // The partner's ID
-  user: {
-    id: string; // The partner's ID (mapped from _id lookup)
-    username: string;
-    avatar: string;
-    isOnline: boolean;
+  _id: string; // The other person's id
+  user: User;
+  lastMessage: {
+    content: string;
+    createdAt: string;
+    sender: string; // User id
+    type: string;
   };
-  lastMessage: Message;
   unreadCount: number;
 }
 

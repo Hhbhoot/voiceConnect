@@ -1,0 +1,236 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  Image as ImageIcon,
+  MessageSquare,
+  Mic,
+  RotateCw,
+  SquarePen,
+} from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import EmptyState from "@/components/EmptyState";
+import IconButton from "@/components/IconButton";
+import ListSkeleton from "@/components/ListSkeleton";
+import PageHeader from "@/components/PageHeader";
+import SearchInput from "@/components/SearchInput";
+import UserAvatar from "@/components/UserAvatar";
+import { Button } from "@/components/ui/button";
+import { useSocket } from "@/contexts/SocketContext";
+import { formatShort } from "@/lib/format";
+import type { Message } from "@/lib/messages";
+import { cn } from "@/lib/utils";
+import { authService } from "@/services/auth";
+import { chatService, type Conversation } from "@/services/chat";
+
+const Preview = ({ conversation }: { conversation: Conversation }) => {
+  const { type, content, sender } = conversation.lastMessage;
+  const isOwn = sender === authService.getCurrentUser()?.id;
+  return (
+    <span className="flex min-w-0 items-center gap-1">
+      {isOwn && <span className="shrink-0">You:</span>}
+      {type === "image" && <ImageIcon className="h-3.5 w-3.5 shrink-0" />}
+      {type === "voice" && <Mic className="h-3.5 w-3.5 shrink-0" />}
+      <span className="truncate">
+        {type === "image"
+          ? "Photo"
+          : type === "voice"
+            ? "Voice message"
+            : content}
+      </span>
+    </span>
+  );
+};
+
+interface ConversationListProps {
+  activeUserId?: string;
+}
+
+const ConversationList = ({ activeUserId }: ConversationListProps) => {
+  const navigate = useNavigate();
+  const { socket, isConnected } = useSocket();
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(
+    "loading",
+  );
+  const [searchQuery, setSearchQuery] = useState("");
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
+
+  const load = async () => {
+    try {
+      setConversations(await chatService.getConversations());
+      setStatus("ready");
+    } catch (error) {
+      console.error("Error loading conversations:", error);
+      setStatus((prev) => (prev === "ready" ? prev : "error"));
+    }
+  };
+
+  // Also after reconnecting, as messages may have been missed
+  useEffect(() => {
+    load();
+  }, [isConnected]);
+
+  useEffect(() => {
+    if (!socket) return;
+
+    const handleMessage = (message: Message) => {
+      const isOwn = message.senderId === authService.getCurrentUser()?.id;
+      const partnerId = isOwn ? message.recipientId : message.senderId;
+      const current = conversationsRef.current.find((c) => c._id === partnerId);
+      if (!current) {
+        load(); // First message with this person
+        return;
+      }
+      const updated: Conversation = {
+        ...current,
+        lastMessage: {
+          content: message.content,
+          createdAt: message.timestamp,
+          sender: message.senderId,
+          type: message.type,
+        },
+        unreadCount: current.unreadCount + (isOwn ? 0 : 1),
+      };
+      setConversations((prev) => [
+        updated,
+        ...prev.filter((c) => c._id !== partnerId),
+      ]);
+    };
+
+    const handleRead = (data: { conversationId: string; userId: string }) => {
+      if (data.userId !== authService.getCurrentUser()?.id) return;
+      setConversations((prev) =>
+        prev.map((c) =>
+          c._id === data.conversationId ? { ...c, unreadCount: 0 } : c,
+        ),
+      );
+    };
+
+    const setOnline = (id: string, isOnline: boolean) =>
+      setConversations((prev) =>
+        prev.map((c) =>
+          c._id === id ? { ...c, user: { ...c.user, isOnline } } : c,
+        ),
+      );
+    const handleOnline = ({ id }: { id: string }) => setOnline(id, true);
+    const handleOffline = ({ id }: { id: string }) => setOnline(id, false);
+
+    socket.on("message", handleMessage);
+    socket.on("messages-read", handleRead);
+    socket.on("user-online", handleOnline);
+    socket.on("user-offline", handleOffline);
+    return () => {
+      socket.off("message", handleMessage);
+      socket.off("messages-read", handleRead);
+      socket.off("user-online", handleOnline);
+      socket.off("user-offline", handleOffline);
+    };
+  }, [socket]);
+
+  const query = searchQuery.trim().toLowerCase();
+  const matches = conversations.filter((c) =>
+    c.user.username.toLowerCase().includes(query),
+  );
+
+  return (
+    <>
+      <PageHeader title="Messages">
+        <IconButton label="New message" onClick={() => navigate("/dashboard")}>
+          <SquarePen />
+        </IconButton>
+      </PageHeader>
+      <div className="border-b p-3">
+        <SearchInput
+          label="Search messages"
+          value={searchQuery}
+          onChange={setSearchQuery}
+        />
+      </div>
+      <div className="flex-1 overflow-y-auto">
+        {status === "loading" && <ListSkeleton />}
+        {status === "error" && (
+          <EmptyState
+            icon={MessageSquare}
+            title="Messages could not be loaded"
+            description="Check your connection and try again."
+          >
+            <Button variant="outline" onClick={load}>
+              <RotateCw />
+              Try again
+            </Button>
+          </EmptyState>
+        )}
+        {status === "ready" && matches.length === 0 && (
+          <EmptyState
+            icon={MessageSquare}
+            title={query ? "No matches" : "No messages yet"}
+            description={
+              query ? undefined : "Choose a contact to start a conversation."
+            }
+          >
+            {!query && (
+              <Button variant="outline" onClick={() => navigate("/dashboard")}>
+                View contacts
+              </Button>
+            )}
+          </EmptyState>
+        )}
+        <ul>
+          {matches.map((conversation) => {
+            const { user, lastMessage, unreadCount } = conversation;
+            const isActive = conversation._id === activeUserId;
+            const isUnread = unreadCount > 0;
+            return (
+              <li key={conversation._id}>
+                <button
+                  type="button"
+                  aria-current={isActive ? "true" : undefined}
+                  onClick={() =>
+                    navigate("/chat", { state: { chatUser: user } })
+                  }
+                  className={cn(
+                    "flex w-full items-center gap-3 px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    isActive ? "bg-accent" : "hover:bg-accent/60",
+                  )}
+                >
+                  <UserAvatar user={user} online={user.isOnline} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span
+                        className={cn(
+                          "truncate",
+                          isUnread ? "font-semibold" : "font-medium",
+                        )}
+                      >
+                        {user.username}
+                      </span>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {formatShort(lastMessage.createdAt)}
+                      </span>
+                    </span>
+                    <span
+                      className={cn(
+                        "mt-0.5 flex items-center justify-between gap-2 text-sm",
+                        isUnread ? "text-foreground" : "text-muted-foreground",
+                      )}
+                    >
+                      <Preview conversation={conversation} />
+                      {isUnread && (
+                        <span className="min-w-5 shrink-0 rounded-full bg-primary px-1.5 text-center text-xs font-medium leading-5 text-primary-foreground">
+                          {unreadCount > 99 ? "99+" : unreadCount}
+                          <span className="sr-only"> unread</span>
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </>
+  );
+};
+
+export default ConversationList;
