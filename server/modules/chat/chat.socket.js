@@ -1,7 +1,8 @@
 import Message from "./message.model.js";
 import User from "../user/user.model.js";
+import Block from "../block/block.model.js";
 import { notifyDevices } from "../push/push.service.js";
-import { isValidId, chatRoomId } from "../shared/validate.js";
+import { allSocketsRoomId, chatRoomId, isValidId } from "../shared/validate.js";
 
 const DAY = 24 * 60 * 60;
 
@@ -37,10 +38,16 @@ const toAttachment = (message) => {
   return undefined;
 };
 
+const getClientId = ({ clientId }) =>
+  typeof clientId === "string" ? clientId : undefined;
+
+// The message saved by an earlier attempt to send this one
+const findSaved = (socket, clientId) =>
+  clientId ? Message.findOne({ sender: socket.userId, clientId }) : null;
+
 // Saves the message, or finds it if this is a retry of one already saved
-const saveMessage = async (socket, recipientId, message) => {
-  const clientId =
-    typeof message.clientId === "string" ? message.clientId : undefined;
+const saveMessage = async (socket, recipientId, message, hiddenFor) => {
+  const clientId = getClientId(message);
   try {
     const saved = await Message.create({
       sender: socket.userId,
@@ -49,11 +56,12 @@ const saveMessage = async (socket, recipientId, message) => {
       type: message.type || "text",
       attachment: toAttachment(message),
       clientId,
+      hiddenFor,
     });
     return { saved, isNew: true };
   } catch (error) {
     if (error.code !== 11000) throw error;
-    const saved = await Message.findOne({ sender: socket.userId, clientId });
+    const saved = await findSaved(socket, clientId);
     if (!saved) throw error;
     return { saved, isNew: false };
   }
@@ -84,20 +92,24 @@ export default (io, socket) => {
       const roomId = chatRoomId(userId, chatPartnerId);
       socket.join(roomId);
 
-      // Mark messages as delivered
-      await Message.updateMany(
-        {
-          sender: chatPartnerId,
-          recipient: userId,
-          status: "sent",
-        },
-        {
-          $set: {
-            status: "delivered",
-            deliveredAt: new Date(),
+      // Mark messages as delivered, unless the user blocked the sender
+      const { byUser } = await Block.between(userId, chatPartnerId);
+      if (!byUser) {
+        await Message.updateMany(
+          {
+            sender: chatPartnerId,
+            recipient: userId,
+            status: "sent",
+            hiddenFor: { $ne: userId },
           },
-        },
-      );
+          {
+            $set: {
+              status: "delivered",
+              deliveredAt: new Date(),
+            },
+          },
+        );
+      }
 
       // Send existing messages for this chat
       const existingMessages = await Message.getConversation(
@@ -136,31 +148,62 @@ export default (io, socket) => {
         return respond({ ok: false, error: "This user no longer exists" });
       }
 
-      const { saved, isNew } = await saveMessage(socket, recipientId, message);
+      const { byUser, byPartner } = await Block.between(
+        socket.userId,
+        recipientId,
+      );
+      if (byUser) {
+        // A retry of a message that was saved before the block was sent
+        const sent = await findSaved(socket, getClientId(message));
+        return respond(
+          sent
+            ? { ok: true, message: toMessageEvent(sent, socket.username) }
+            : {
+                ok: false,
+                error:
+                  "You blocked this person. Unblock them to send messages.",
+              },
+        );
+      }
+
+      const { saved, isNew } = await saveMessage(
+        socket,
+        recipientId,
+        message,
+        byPartner ? [recipientId] : [],
+      );
       const messageResponse = toMessageEvent(saved, socket.username);
       respond({ ok: true, message: messageResponse });
       if (!isNew) return;
 
-      // Everyone in the chat room, plus the other tabs and devices of both
-      // users (to update their chat lists)
-      io.to([
-        chatRoomId(socket.userId, recipientId),
-        recipientId,
-        socket.userId,
-      ]).emit("message", messageResponse);
+      const chatRoom = chatRoomId(socket.userId, recipientId);
+      if (byPartner) {
+        // The recipient blocked the sender, who is not told: everything looks
+        // the same to the sender, and nothing reaches the recipient
+        io.to([chatRoom, socket.userId])
+          .except(allSocketsRoomId(recipientId))
+          .emit("message", messageResponse);
+      } else {
+        // Everyone in the chat room, plus the other tabs and devices of both
+        // users (to update their chat lists)
+        io.to([chatRoom, recipientId, socket.userId]).emit(
+          "message",
+          messageResponse,
+        );
 
-      notifyDevices(
-        io,
-        recipientId,
-        {
-          type: "chat",
-          title: socket.username,
-          body: shorten(saved.content),
-          tag: `chat-${socket.userId}`,
-          url: `/chat?user=${socket.userId}`,
-        },
-        { ttl: 3 * DAY, topic: socket.userId },
-      );
+        notifyDevices(
+          io,
+          recipientId,
+          {
+            type: "chat",
+            title: socket.username,
+            body: shorten(saved.content),
+            tag: `chat-${socket.userId}`,
+            url: `/chat?user=${socket.userId}`,
+          },
+          { ttl: 3 * DAY, topic: socket.userId },
+        );
+      }
 
       await User.updateOne(
         { _id: socket.userId },
@@ -176,23 +219,31 @@ export default (io, socket) => {
     }
   });
 
-  // Typing indicators
-  socket.on("typing", (data) => {
-    const recipientId = data?.recipientId;
+  // Typing indicators, unless one of the two blocked the other
+  const relayTyping = async (event, recipientId, data) => {
     if (!isValidId(recipientId)) return;
-    socket.to(chatRoomId(socket.userId, recipientId)).emit("typing", {
+    try {
+      const { byUser, byPartner } = await Block.between(
+        socket.userId,
+        recipientId,
+      );
+      if (byUser || byPartner) return;
+      socket.to(chatRoomId(socket.userId, recipientId)).emit(event, data);
+    } catch (error) {
+      console.error("Typing indicator error:", error);
+    }
+  };
+
+  socket.on("typing", (data) =>
+    relayTyping("typing", data?.recipientId, {
       userId: socket.userId,
       userName: socket.username,
-    });
-  });
+    }),
+  );
 
-  socket.on("stop-typing", (data) => {
-    const recipientId = data?.recipientId;
-    if (!isValidId(recipientId)) return;
-    socket.to(chatRoomId(socket.userId, recipientId)).emit("stop-typing", {
-      userId: socket.userId,
-    });
-  });
+  socket.on("stop-typing", (data) =>
+    relayTyping("stop-typing", data?.recipientId, { userId: socket.userId }),
+  );
 
   // Mark messages as read
   socket.on("mark-messages-read", async (data) => {
@@ -202,20 +253,12 @@ export default (io, socket) => {
       // Users can only mark messages sent to themselves as read
       const recipientId = socket.userId;
 
+      // Reading the chat of someone you blocked is not recorded
+      const { byUser, byPartner } = await Block.between(recipientId, senderId);
+      if (byUser) return;
+
       // Mark messages as read in database
-      await Message.updateMany(
-        {
-          sender: senderId,
-          recipient: recipientId,
-          status: { $ne: "read" },
-        },
-        {
-          $set: {
-            status: "read",
-            readAt: new Date(),
-          },
-        },
-      );
+      await Message.markConversationAsRead(recipientId, senderId);
 
       // Notify both users that messages have been read
       // SenderId here is the one who SENT the messages (the partner), so we notify them that their messages were read
@@ -227,7 +270,9 @@ export default (io, socket) => {
         userId: recipientId,
       });
 
-      // Notify the user who sent the messages (to show blue ticks/read status)
+      // Notify the user who sent the messages (to show blue ticks/read status),
+      // unless they blocked the reader
+      if (byPartner) return;
       io.to(senderId).emit("messages-read", {
         conversationId: recipientId, // For the sender, the conversation ID is the reader's ID
         userId: recipientId,

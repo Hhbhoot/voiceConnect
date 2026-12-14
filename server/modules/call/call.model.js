@@ -69,7 +69,8 @@ const callSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
-    // Users who cleared this call from their own history
+    // Users who do not see this call: they cleared their history, or had blocked
+    // the caller
     hiddenFor: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
   },
   {
@@ -194,6 +195,7 @@ callSchema.statics.getCallStats = async function (userId, timeframe = "all") {
   const id = new mongoose.Types.ObjectId(userId);
   let matchCondition = {
     $or: [{ caller: id }, { recipient: id }],
+    hiddenFor: { $ne: id },
   };
 
   // Add time filtering

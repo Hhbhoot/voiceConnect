@@ -216,6 +216,49 @@ test("without a reachable device the user is offline", async () => {
   assert.equal(removed.received.length, 1);
 });
 
+const changeBlock = async (method) => {
+  const { status } = await request(`/api/blocks/${alice.user.id}`, {
+    method,
+    token: bob.token,
+  });
+  assert.equal(status, 200);
+};
+
+test("a blocked person causes no notifications", async () => {
+  const phone = await addDevice(bob);
+  await changeBlock("PUT");
+  assert.equal((await sendMessage("hello?")).ok, true);
+  callBob();
+  await wait(100);
+  await hangUp();
+  callBob();
+  const { reason } = await waitForEvent(aliceSocket, "call-unavailable");
+  assert.equal(reason, "no-answer");
+  await wait(300);
+  assert.equal(phone.received.length, 0);
+
+  await changeBlock("DELETE");
+  await sendMessage("hello again");
+  assert.equal((await waitForPush(phone)).body, "hello again");
+  callBob();
+  assert.equal((await waitForPush(phone, 2)).type, "call");
+  await hangUp();
+});
+
+test("blocking the caller stops the ringing on every device", async () => {
+  const phone = await addDevice(bob);
+  callBob();
+  assert.equal((await waitForPush(phone)).type, "call");
+  await wait(100);
+  await changeBlock("PUT");
+  await waitForEvent(aliceSocket, "call-ended");
+  const push = await waitForPush(phone, 2);
+  assert.equal(push.type, "call-over");
+  assert.equal(push.silent, true);
+  await wait(300);
+  assert.equal(phone.received.length, 2);
+});
+
 test("devices can be turned off, only by their owner", async () => {
   const phone = await addDevice(bob);
   const remove = (token) =>

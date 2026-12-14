@@ -1,5 +1,6 @@
 import { Server } from "socket.io";
 import { getUserFromToken } from "./modules/auth/token.js";
+import { allSocketsRoomId } from "./modules/shared/validate.js";
 import userSocketHandler from "./modules/user/user.socket.js";
 import chatSocketHandler from "./modules/chat/chat.socket.js";
 import callSocketHandler from "./modules/call/call.socket.js";
@@ -42,6 +43,7 @@ export const InitializeSocket = (server) => {
 
   io.on("connection", (socket) => {
     console.log("User connected:", socket.userId);
+    socket.join(allSocketsRoomId(socket.userId));
 
     // Initialize module socket handlers
     userSocketHandler(io, socket);
