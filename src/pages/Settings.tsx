@@ -1,6 +1,6 @@
 import { useTheme } from "next-themes";
 import { LogOut } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import PageHeader from "@/components/PageHeader";
 import UserAvatar from "@/components/UserAvatar";
 import {
@@ -20,6 +20,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/use-toast";
+import { useBlocks } from "@/contexts/BlockContext";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { authService } from "@/services/auth";
 import { notificationService } from "@/services/notifications";
@@ -87,6 +88,84 @@ const VolumeRow = ({ label, value, onChange }: VolumeRowProps) => (
     />
   </div>
 );
+
+const BlockedPeople = () => {
+  const { blocked, status, isSaving, reload, unblock } = useBlocks();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const pressedRef = useRef<HTMLButtonElement | null>(null);
+
+  // The button that was pressed is gone, or was disabled if unblocking failed.
+  // Continue from there instead of the top of the page, unless the user has
+  // moved on.
+  useEffect(() => {
+    const pressed = pressedRef.current;
+    if (isSaving || !pressed) return;
+    pressedRef.current = null;
+    if (document.activeElement !== document.body) return;
+    (pressed.isConnected ? pressed : headingRef.current)?.focus();
+  }, [isSaving]);
+
+  return (
+    <div className="p-4">
+      <h3
+        ref={headingRef}
+        tabIndex={-1}
+        className="rounded-sm text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        Blocked people
+      </h3>
+      {status === "loading" && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading...
+        </p>
+      )}
+      {status === "error" && (
+        <div className="flex items-center justify-between gap-6">
+          <p className="text-sm text-muted-foreground">
+            The list could not be loaded.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            onClick={reload}
+          >
+            Try again
+          </Button>
+        </div>
+      )}
+      {status === "ready" && blocked.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          You haven't blocked anyone.
+        </p>
+      )}
+      {blocked.length > 0 && (
+        <ul className="mt-3 space-y-3">
+          {blocked.map((person) => (
+            <li key={person.id} className="flex items-center gap-3">
+              <UserAvatar user={person} size="sm" />
+              <span className="min-w-0 flex-1 truncate text-sm">
+                {person.username}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={`Unblock ${person.username}`}
+                onClick={(event) => {
+                  pressedRef.current = event.currentTarget;
+                  unblock(person);
+                }}
+                disabled={isSaving}
+              >
+                Unblock
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+};
 
 // iPhones and iPads only allow notifications for apps on the home screen
 const needsInstall =
@@ -242,6 +321,7 @@ const Settings = () => {
                 </AlertDialogContent>
               </AlertDialog>
             </Row>
+            <BlockedPeople />
           </Section>
         </div>
       </div>

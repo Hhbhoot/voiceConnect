@@ -9,7 +9,7 @@
     "dev": "node --watch index.js",
     "db:reset": "node scripts/resetDatabase.js",
     "format": "prettier --write .",
-    "test": "node --test tests/security.js tests/calls.js tests/chat.js tests/push.js tests/passwordReset.js tests/passwordResetUnavailable.js",
+    "test": "node --test tests/security.js tests/blocks.js tests/calls.js tests/chat.js tests/push.js tests/passwordReset.js tests/passwordResetUnavailable.js",
     "pretest": "node tests/prepare.js",
     "push:keys": "node scripts/generatePushKeys.js"
   },

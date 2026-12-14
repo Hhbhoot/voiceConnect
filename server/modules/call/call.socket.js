@@ -1,4 +1,5 @@
 import Call from "./call.model.js";
+import Block from "../block/block.model.js";
 import User from "../user/user.model.js";
 import { isOnline } from "../shared/presence.js";
 import { notifyDevices } from "../push/push.service.js";
@@ -12,11 +13,20 @@ const reconnectTimeout = () =>
   Number(process.env.CALL_RECONNECT_TIMEOUT_MS) || 15000;
 
 // userId -> their current call. Both participants point to the same object, and
-// a user can only be in one call at a time.
+// a user can only be in one call at a time. The recipient is added once it is
+// clear that the call may ring, see `access`.
 //
 // call = {
 //   id, caller, recipient    user ids
 //   callerName
+//   access                   null while looking up who blocked whom, then
+//                              "open"     the call rings
+//                              "busy"     one of them is in another call
+//                              "hidden"   the recipient blocked the caller: only
+//                                         the caller is in this call, and nobody
+//                                         tells the recipient or the caller
+//                              "refused"  the caller blocked the recipient
+//   blockedBy                ids of the participants who blocked the other
 //   incoming                 "incoming-call" event, once it can be delivered
 //   pushed                   whether closed devices were asked to ring
 //   sockets                  { [userId]: socket id taking part in the call }
@@ -35,6 +45,13 @@ const updateRecord = (call, update) => {
     .then(() => Call.updateOne({ _id: call.id }, update))
     .catch((error) => console.error("Call record error:", error));
   return call.saved;
+};
+
+const notify = (io, call, userId, event, data) => {
+  // This call is not the recipient's: they could be in one with someone else
+  if (userId === call.recipient && call.access !== "open") return;
+  // While ringing the recipient has no chosen socket yet: notify all their tabs
+  io.to(call.sockets[userId] ?? userId).emit(event, data);
 };
 
 // Releases both users and records the outcome. Safe to call once per call.
@@ -119,6 +136,31 @@ const pushStopRinging = (io, call) =>
     { ttl: 60, topic: call.id, exceptDevice: call.handledOn },
   );
 
+// Ends what is going on between these two when one blocks the other. Call this
+// after the block was saved.
+export const endCallBetween = (io, blockerId, blockedId) => {
+  const calls = new Set([
+    currentCalls.get(blockerId),
+    currentCalls.get(blockedId),
+  ]);
+  for (const call of calls) {
+    const ids = [call?.caller, call?.recipient];
+    if (!ids.includes(blockerId) || !ids.includes(blockedId)) continue;
+
+    if (!call.access) {
+      // The lookup may have missed the new block
+      call.blockedBy.add(blockerId);
+      continue;
+    }
+    // Blocked already. Ending the call now would tell the caller.
+    if (call.access === "hidden" && call.recipient === blockerId) continue;
+
+    closeCall(call, call.answeredAt ? "ended" : "failed");
+    if (call.pushed && !call.answeredAt) pushStopRinging(io, call);
+    ids.forEach((id) => notify(io, call, id, "call-ended"));
+  }
+};
+
 export default (io, socket) => {
   const userId = socket.userId;
 
@@ -135,11 +177,8 @@ export default (io, socket) => {
     return isRinging && call.caller === callerId ? call : null;
   };
 
-  // While ringing the recipient has no chosen socket yet: notify all their tabs
-  const notifyOther = (call, event, data) => {
-    const other = otherUser(call, userId);
-    io.to(call.sockets[other] ?? other).emit(event, data);
-  };
+  const notifyOther = (call, event, data) =>
+    notify(io, call, otherUser(call, userId), event, data);
 
   const missCall = (call) => {
     closeCall(call, "missed");
@@ -156,8 +195,11 @@ export default (io, socket) => {
 
   // Start a call
   socket.on("call-user", async (data) => {
-    const { targetUserId, offer, isVideoCall = false } = data || {};
-    if (!isValidId(targetUserId) || targetUserId === userId) return;
+    const { offer, isVideoCall = false } = data || {};
+    if (!isValidId(data?.targetUserId)) return;
+    // Written like the ids in currentCalls
+    const targetUserId = data.targetUserId.toLowerCase();
+    if (targetUserId === userId) return;
 
     // Calling again after a page reload replaces the interrupted call
     const previous = currentCalls.get(userId);
@@ -174,44 +216,78 @@ export default (io, socket) => {
       startedAt: new Date(),
     });
 
-    if (currentCalls.has(userId) || currentCalls.has(targetUserId)) {
-      socket.emit("call-unavailable", { reason: "busy" });
-      record.status = "missed";
-      record.endedAt = new Date();
-      await record
-        .save()
-        .catch((error) => console.error("Call record error:", error));
-      return;
-    }
-
     const call = {
       id: record.id,
       caller: userId,
       recipient: targetUserId,
       callerName: socket.username,
+      access: null,
+      blockedBy: new Set(),
       incoming: null,
       pushed: false,
       sockets: { [userId]: socket.id },
       answeredAt: null,
       candidates: [],
       timers: {},
-      saved: record.save(),
+      saved: null,
     };
-    // Reserve both users before waiting for anything
-    currentCalls.set(userId, call);
-    currentCalls.set(targetUserId, call);
-    call.timers.ring = setTimeout(() => {
-      missCall(call);
-      socket.emit("call-unavailable", { reason: "no-answer" });
-      io.to(targetUserId).emit("call-ended");
-    }, ringTimeout());
+    // Reserve the caller before waiting for anything
+    const callerIsBusy = currentCalls.has(userId);
+    if (!callerIsBusy) currentCalls.set(userId, call);
+
+    const checked = Block.between(userId, targetUserId).then((blocks) => {
+      if (blocks.byUser) call.blockedBy.add(userId);
+      if (blocks.byPartner) call.blockedBy.add(targetUserId);
+
+      const isHidden = call.blockedBy.has(targetUserId);
+      if (isHidden) record.hiddenFor.push(targetUserId);
+
+      if (call.blockedBy.has(userId)) call.access = "refused";
+      else if (callerIsBusy) call.access = "busy";
+      else if (isHidden) call.access = "hidden";
+      else if (currentCalls.has(targetUserId)) call.access = "busy";
+      else call.access = "open";
+
+      // Reserve the recipient in the same moment, unless the caller hung up
+      if (call.access === "open" && !call.status) {
+        currentCalls.set(targetUserId, call);
+      }
+    });
+    // Also when the caller hangs up during the lookup. Refused calls are not
+    // recorded.
+    call.saved = checked.then(() =>
+      call.access === "refused" ? null : record.save(),
+    );
 
     try {
-      const [caller] = await Promise.all([User.findById(userId), call.saved]);
+      await checked;
       // The caller may have hung up in the meantime
-      if (currentCalls.get(userId) !== call) return;
+      if (call.status) return;
+
+      if (call.access === "refused") {
+        closeCall(call, "failed");
+        socket.emit("call-unavailable", { reason: "blocked" });
+        return;
+      }
+      if (call.access === "busy") {
+        closeCall(call, "missed");
+        socket.emit("call-unavailable", { reason: "busy" });
+        return;
+      }
+
+      call.timers.ring = setTimeout(() => {
+        missCall(call);
+        socket.emit("call-unavailable", { reason: "no-answer" });
+        notifyOther(call, "call-ended");
+      }, ringTimeout());
+
+      const [caller] = await Promise.all([User.findById(userId), call.saved]);
+      if (call.status) return;
 
       console.log(`📞 Call initiated by ${socket.username}`);
+      // Nobody is called: the caller waits until the ring time is over
+      if (call.access === "hidden") return;
+
       call.incoming = {
         from: caller.toPublicJSON(),
         offer,
@@ -229,7 +305,7 @@ export default (io, socket) => {
       }
     } catch (error) {
       console.error("Call user error:", error);
-      if (currentCalls.get(userId) === call) {
+      if (!call.status) {
         closeCall(call, "failed");
         socket.emit("call-unavailable", { reason: "error" });
       }

@@ -71,6 +71,9 @@ const messageSchema = new mongoose.Schema(
     deletedAt: {
       type: Date,
     },
+    // Users who never get to see this message, because they had blocked the
+    // sender when it was sent. Must not leave the server.
+    hiddenFor: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
   },
   {
     timestamps: true,
@@ -110,6 +113,7 @@ messageSchema.methods.toJSON = function () {
     delete messageObject.recipient._id;
   }
 
+  delete messageObject.hiddenFor;
   delete messageObject.__v;
   return messageObject;
 };
@@ -137,21 +141,22 @@ messageSchema.methods.softDelete = async function () {
 };
 
 // Static methods
-// Newest messages first. Pass the oldest message already loaded as `before`
+// The conversation as seen by `userId`, newest messages first. Pass the oldest message already loaded as `before`
 // to get the ones sent earlier.
 messageSchema.statics.getConversation = function (
-  userId1,
-  userId2,
+  userId,
+  partnerId,
   options = {},
 ) {
   const { limit = 50, before = null } = options;
 
   const query = {
     $or: [
-      { sender: userId1, recipient: userId2 },
-      { sender: userId2, recipient: userId1 },
+      { sender: userId, recipient: partnerId },
+      { sender: partnerId, recipient: userId },
     ],
     isDeleted: false,
+    hiddenFor: { $ne: userId },
   };
 
   if (before) {
@@ -167,8 +172,8 @@ messageSchema.statics.getConversation = function (
   }
 
   return this.find(query)
-    .populate("sender", "username avatar isOnline")
-    .populate("recipient", "username avatar isOnline")
+    .populate("sender", "username avatar")
+    .populate("recipient", "username avatar")
     .sort({ createdAt: -1, _id: -1 })
     .limit(limit);
 };
@@ -185,6 +190,7 @@ messageSchema.statics.getRecentConversations = async function (
           { recipient: new mongoose.Types.ObjectId(userId) },
         ],
         isDeleted: false,
+        hiddenFor: { $ne: new mongoose.Types.ObjectId(userId) },
       },
     },
     {
@@ -245,6 +251,9 @@ messageSchema.statics.getRecentConversations = async function (
     {
       $limit: limit,
     },
+    {
+      $unset: "lastMessage.hiddenFor",
+    },
   ]);
 
   return conversations;
@@ -259,6 +268,7 @@ messageSchema.statics.markConversationAsRead = async function (
       sender: partnerId,
       recipient: userId,
       status: { $ne: "read" },
+      hiddenFor: { $ne: userId },
     },
     {
       $set: {
@@ -274,6 +284,7 @@ messageSchema.statics.getUnreadCount = async function (userId) {
     recipient: userId,
     status: { $ne: "read" },
     isDeleted: false,
+    hiddenFor: { $ne: userId },
   });
 };
 

@@ -1,17 +1,36 @@
 import User from "./user.model.js";
+import Block from "../block/block.model.js";
 import Call from "../call/call.model.js";
 
-// Get users
+// Online people first, then the ones seen last. The id decides between people
+// without a last seen time, so that the order says nothing about them.
+const byActivity = (a, b) =>
+  Number(b.isOnline) - Number(a.isOnline) ||
+  (b.lastSeen ?? 0) - (a.lastSeen ?? 0) ||
+  a.id.toString().localeCompare(b.id.toString());
+
+// Get users, without the people the signed-in user blocked
 export const getUsers = async (req, res) => {
   try {
+    const [blocked, blockers] = await Promise.all([
+      Block.blockedBy(req.user.id),
+      Block.blockersOf(req.user.id),
+    ]);
     const users = await User.find(
-      {},
+      { _id: { $nin: blocked } },
       "username avatar isOnline lastSeen totalCalls totalMessages joinedAt",
-    ).sort({ isOnline: -1, lastSeen: -1 });
+    );
 
     // Convert to public JSON format with id instead of _id
-    const usersWithId = users.map((user) => user.toPublicJSON());
-    res.json(usersWithId);
+    const usersWithId = users.map((user) => {
+      const publicUser = user.toPublicJSON();
+      // People who blocked the signed-in user always look offline
+      return blockers.includes(user.id)
+        ? { ...publicUser, online: false, isOnline: false, lastSeen: undefined }
+        : publicUser;
+    });
+    // Sorted by what is sent, not by the real status
+    res.json(usersWithId.sort(byActivity));
   } catch (error) {
     console.error("Get users error:", error);
     res.status(500).json({ error: "Failed to fetch users" });

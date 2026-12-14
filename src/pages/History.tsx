@@ -15,6 +15,7 @@ import PageHeader from "@/components/PageHeader";
 import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useBlocks } from "@/contexts/BlockContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { formatDay, formatDuration, formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -81,6 +82,7 @@ const History = () => {
   );
   const [filter, setFilter] = useState("all");
   const { isConnected } = useSocket();
+  const { isBlocked } = useBlocks();
   const navigate = useNavigate();
   const ownId = authService.getCurrentUser()?.id;
 
@@ -188,7 +190,12 @@ const History = () => {
                       {formatTime(call.createdAt)}
                     </span>
                   </p>
-                  {partner && (
+                  {partner && isBlocked(partner.id) && (
+                    <p className="pr-2 text-sm font-medium text-muted-foreground sm:pr-1">
+                      Blocked
+                    </p>
+                  )}
+                  {partner && !isBlocked(partner.id) && (
                     <div className="flex">
                       <IconButton
                         label={`Call ${partner.username}`}

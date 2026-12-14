@@ -1,4 +1,5 @@
 import Message from "./message.model.js";
+import Block from "../block/block.model.js";
 import { isValidId } from "../shared/validate.js";
 
 const MAX_PAGE_SIZE = 100;
@@ -20,6 +21,7 @@ export const getMessages = async (req, res) => {
             { sender: userId, recipient: partnerId },
             { sender: partnerId, recipient: userId },
           ],
+          hiddenFor: { $ne: userId },
         }));
       if (!before) {
         return res.status(400).json({ error: "Invalid message id" });
@@ -43,8 +45,26 @@ export const getMessages = async (req, res) => {
 export const getConversations = async (req, res) => {
   try {
     const { userId } = req.params;
-    const conversations = await Message.getRecentConversations(userId);
-    res.json(conversations);
+    const [conversations, blocked, blockers] = await Promise.all([
+      Message.getRecentConversations(userId),
+      Block.blockedBy(userId),
+      Block.blockersOf(userId),
+    ]);
+    res.json(
+      conversations.map((conversation) => {
+        const partnerId = conversation._id.toString();
+        return {
+          ...conversation,
+          // People who blocked this user always look offline
+          user: blockers.includes(partnerId)
+            ? { ...conversation.user, isOnline: false, lastSeen: undefined }
+            : conversation.user,
+          unreadCount: blocked.includes(partnerId)
+            ? 0
+            : conversation.unreadCount,
+        };
+      }),
+    );
   } catch (error) {
     console.error("Get conversations error:", error);
     res.status(500).json({ error: "Failed to fetch conversations" });
@@ -55,7 +75,9 @@ export const getConversations = async (req, res) => {
 export const markAsRead = async (req, res) => {
   try {
     const { userId, partnerId } = req.params;
-    await Message.markConversationAsRead(userId, partnerId);
+    // Reading the chat of someone you blocked is not recorded
+    const { byUser } = await Block.between(userId, partnerId);
+    if (!byUser) await Message.markConversationAsRead(userId, partnerId);
     res.json({ message: "Messages marked as read" });
   } catch (error) {
     console.error("Mark as read error:", error);
