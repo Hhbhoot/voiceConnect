@@ -35,6 +35,7 @@ const UNAVAILABLE_MESSAGES: Record<string, string> = {
   offline: "is offline right now",
   busy: "is on another call",
   "no-answer": "didn't answer",
+  blocked: "is blocked. Unblock them to call.",
 };
 
 interface ControlProps {

@@ -9,6 +9,7 @@ import PageHeader from "@/components/PageHeader";
 import SearchInput from "@/components/SearchInput";
 import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
+import { useBlocks } from "@/contexts/BlockContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { formatShort } from "@/lib/format";
 import { authService, type User } from "@/services/auth";
@@ -20,6 +21,7 @@ const Dashboard = () => {
   );
   const [searchQuery, setSearchQuery] = useState("");
   const { socket, isConnected } = useSocket();
+  const { isBlocked } = useBlocks();
   const navigate = useNavigate();
 
   const loadUsers = async () => {
@@ -48,14 +50,20 @@ const Dashboard = () => {
         prev.map((user) => (user.id === id ? { ...user, ...changes } : user)),
       );
     const handleOnline = (user: User) => update(user.id, { isOnline: true });
-    const handleOffline = ({ id }: { id: string }) =>
-      update(id, { isOnline: false, lastSeen: new Date().toISOString() });
+    // lastSeen is null if the server does not tell when that was
+    const handleOffline = (data: { id: string; lastSeen?: null }) =>
+      update(data.id, {
+        isOnline: false,
+        lastSeen: data.lastSeen === null ? undefined : new Date().toISOString(),
+      });
 
     socket.on("user-online", handleOnline);
     socket.on("user-offline", handleOffline);
+    socket.on("blocks-changed", loadUsers);
     return () => {
       socket.off("user-online", handleOnline);
       socket.off("user-offline", handleOffline);
+      socket.off("blocks-changed", loadUsers);
     };
   }, [socket]);
 
@@ -66,8 +74,9 @@ const Dashboard = () => {
       state: { targetUser: user, isIncoming: false, isVideoCall },
     });
 
+  const contacts = users.filter((user) => !isBlocked(user.id));
   const query = searchQuery.trim().toLowerCase();
-  const matches = users
+  const matches = contacts
     .filter((user) => user.username.toLowerCase().includes(query))
     .sort((a, b) => a.username.localeCompare(b.username));
   const groups = [
@@ -125,8 +134,8 @@ const Dashboard = () => {
       <PageHeader
         title="Contacts"
         description={
-          status === "ready" && users.length > 0
-            ? `${users.filter((user) => user.isOnline).length} of ${users.length} online`
+          status === "ready" && contacts.length > 0
+            ? `${contacts.filter((user) => user.isOnline).length} of ${contacts.length} online`
             : undefined
         }
       />

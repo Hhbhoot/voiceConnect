@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import {
   ArrowDown,
   ArrowLeft,
+  Ban,
   ImagePlus,
   MessageSquare,
   Mic,
@@ -18,10 +19,22 @@ import ImageUpload from "@/components/ImageUpload";
 import UserAvatar from "@/components/UserAvatar";
 import VoiceMessage from "@/components/VoiceMessage";
 import VoiceRecorder from "@/components/VoiceRecorder";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
 import { API_CONFIG } from "@/config/env";
+import { useBlocks } from "@/contexts/BlockContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { formatDay, formatDuration, formatTime } from "@/lib/format";
 import {
@@ -34,6 +47,7 @@ import {
 } from "@/lib/messages";
 import { cn, createId } from "@/lib/utils";
 import { authFetch, authService, type User } from "@/services/auth";
+import { blockService } from "@/services/blocks";
 import { chatService } from "@/services/chat";
 
 // How long to wait for the server before a message counts as not sent
@@ -63,9 +77,11 @@ const Chat = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { socket, isConnected } = useSocket();
+  const { isBlocked, isSaving, block, unblock } = useBlocks();
 
   // Get chat partner from navigation state
   const { chatUser } = (location.state as { chatUser: User }) || {};
+  const blocked = isBlocked(chatUser?.id);
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -91,6 +107,7 @@ const Chat = () => {
   const typingTimeoutRef = useRef<NodeJS.Timeout>();
   const listenersSetupRef = useRef(false);
   const chatRoomJoinedRef = useRef(false);
+  const statusChangesRef = useRef(0); // Online and offline events received
 
   useEffect(() => {
     const user = authService.getCurrentUser();
@@ -124,12 +141,20 @@ const Chat = () => {
     };
   }, [chatUser, location.search, navigate]);
 
+  // People the user blocked are not in the list of users
+  const findBlocked = async (userId: string | null) => {
+    const people = userId ? await blockService.getBlocked() : [];
+    const person = people.find((p) => p.id === userId);
+    return person && { ...person, isOnline: false };
+  };
+
   // Links such as /chat?user=<id>, used by notifications
   const openRequestedChat = async () => {
     const userId = new URLSearchParams(location.search).get("user");
     try {
       const users = userId ? await authService.getUsers() : [];
-      const user = users.find((u) => u.id === userId);
+      const user =
+        users.find((u) => u.id === userId) ?? (await findBlocked(userId));
       if (user) {
         navigate(`/chat?user=${user.id}`, {
           replace: true,
@@ -143,6 +168,26 @@ const Chat = () => {
     // Keep a newer page if the user has moved on in the meantime
     if (window.location.pathname === "/chat") navigate("/dashboard");
   };
+
+  // The status passed along when the chat was opened may be old: after a reload,
+  // after reconnecting, or after unblocking
+  useEffect(() => {
+    if (!isConnected || !chatUser || blocked) return;
+    let isCurrent = true;
+    const changesBefore = statusChangesRef.current;
+    authService
+      .getUsers()
+      .then((users) => {
+        // An event that arrived in the meantime is newer than this answer
+        if (!isCurrent || statusChangesRef.current !== changesBefore) return;
+        const partner = users.find((u) => u.id === chatUser.id);
+        setIsOnline(partner?.isOnline ?? false);
+      })
+      .catch((error) => console.error("Error loading online status:", error));
+    return () => {
+      isCurrent = false;
+    };
+  }, [isConnected, chatUser?.id, blocked]);
 
   // Setup socket event listeners only once
   useEffect(() => {
@@ -323,6 +368,22 @@ const Chat = () => {
     if (chatUser) socket?.emit("mark-messages-read", { senderId: chatUser.id });
   };
 
+  // Blocked or unblocked, possibly in another tab
+  const wasBlockedRef = useRef(false);
+  useEffect(() => {
+    if (blocked) {
+      setShowImageUpload(false);
+      setShowVoiceRecorder(false);
+      setPartnerTyping(false);
+    } else if (
+      wasBlockedRef.current &&
+      document.visibilityState === "visible"
+    ) {
+      markAsRead();
+    }
+    wasBlockedRef.current = blocked;
+  }, [blocked]);
+
   // Messages that arrived while the tab was in the background
   useEffect(() => {
     const handleVisibility = () => {
@@ -360,12 +421,14 @@ const Chat = () => {
 
   const handleUserOnline = (userData: User) => {
     if (userData.id === chatUser?.id) {
+      statusChangesRef.current += 1;
       setIsOnline(true);
     }
   };
 
   const handleUserOffline = (userData: { id: string }) => {
     if (userData.id === chatUser?.id) {
+      statusChangesRef.current += 1;
       setIsOnline(false);
     }
   };
@@ -510,7 +573,7 @@ const Chat = () => {
     if (!input) return;
     input.style.height = "auto";
     input.style.height = `${input.scrollHeight + 2}px`;
-  }, [newMessage]);
+  }, [newMessage, blocked]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setNewMessage(e.target.value);
@@ -668,7 +731,7 @@ const Chat = () => {
 
   return (
     <>
-      <header className="flex h-16 shrink-0 items-center gap-3 border-b bg-card px-2 sm:px-4">
+      <header className="flex h-16 shrink-0 items-center gap-2 border-b bg-card px-2 sm:gap-3 sm:px-4">
         <IconButton
           label="Back to messages"
           onClick={() => navigate("/messages")}
@@ -676,29 +739,66 @@ const Chat = () => {
         >
           <ArrowLeft />
         </IconButton>
-        <UserAvatar user={chatUser} online={isOnline} />
+        <UserAvatar user={chatUser} online={isOnline && !blocked} />
         <div className="min-w-0 flex-1">
           <h1 className="truncate font-semibold leading-tight">
             {chatUser.username}
           </h1>
           <p className="text-sm text-muted-foreground" aria-live="polite">
-            {partnerTyping ? "Typing..." : isOnline ? "Online" : "Offline"}
+            {blocked
+              ? "Blocked"
+              : partnerTyping
+                ? "Typing..."
+                : isOnline
+                  ? "Online"
+                  : "Offline"}
           </p>
         </div>
-        <IconButton
-          label="Voice call"
-          onClick={startVoiceCall}
-          disabled={!isConnected}
-        >
-          <Phone />
-        </IconButton>
-        <IconButton
-          label="Video call"
-          onClick={startVideoCall}
-          disabled={!isConnected}
-        >
-          <Video />
-        </IconButton>
+        {!blocked && (
+          <div className="flex shrink-0 sm:gap-1">
+            <IconButton
+              label="Voice call"
+              onClick={startVoiceCall}
+              disabled={!isConnected}
+            >
+              <Phone />
+            </IconButton>
+            <IconButton
+              label="Video call"
+              onClick={startVideoCall}
+              disabled={!isConnected}
+            >
+              <Video />
+            </IconButton>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <IconButton
+                  label={`Block ${chatUser.username}`}
+                  disabled={isSaving}
+                >
+                  <Ban />
+                </IconButton>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    Block {chatUser.username}?
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    They can't message or call you, and they won't be told. You
+                    can unblock them here or in Settings.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => block(chatUser)}>
+                    Block
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+        )}
       </header>
 
       <div className="relative min-h-0 flex-1">
@@ -750,53 +850,68 @@ const Chat = () => {
         )}
       </div>
 
-      <form
-        onSubmit={sendMessage}
-        className="shrink-0 border-t bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
-      >
-        <div className="mx-auto flex max-w-3xl items-end gap-1">
-          <IconButton
-            label="Send a photo"
-            onClick={() => setShowImageUpload(true)}
-            disabled={!isConnected}
-            className="shrink-0 text-muted-foreground"
+      {blocked ? (
+        <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <p className="min-w-0 break-words text-sm text-muted-foreground">
+            You blocked {chatUser.username}.
+          </p>
+          <Button
+            variant="outline"
+            onClick={() => unblock(chatUser)}
+            disabled={isSaving}
           >
-            <ImagePlus />
-          </IconButton>
-          <EmojiPicker onEmojiSelect={addEmoji} />
-          <Textarea
-            ref={inputRef}
-            rows={1}
-            value={newMessage}
-            onChange={handleInputChange}
-            onKeyDown={handleKeyDown}
-            aria-label={`Message ${chatUser.username}`}
-            placeholder="Write a message"
-            maxLength={MAX_MESSAGE_LENGTH}
-            className="max-h-36 min-h-10 flex-1 resize-none bg-background py-2"
-          />
-          {newMessage.trim() ? (
-            <Button
-              type="submit"
-              size="icon"
-              aria-label="Send"
-              disabled={!isConnected}
-              className="ml-1 shrink-0"
-            >
-              <SendHorizontal />
-            </Button>
-          ) : (
-            <IconButton
-              label="Record a voice message"
-              onClick={() => setShowVoiceRecorder(true)}
-              disabled={!isConnected}
-              className="ml-1 shrink-0 text-muted-foreground"
-            >
-              <Mic />
-            </IconButton>
-          )}
+            Unblock
+          </Button>
         </div>
-      </form>
+      ) : (
+        <form
+          onSubmit={sendMessage}
+          className="shrink-0 border-t bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        >
+          <div className="mx-auto flex max-w-3xl items-end gap-1">
+            <IconButton
+              label="Send a photo"
+              onClick={() => setShowImageUpload(true)}
+              disabled={!isConnected}
+              className="shrink-0 text-muted-foreground"
+            >
+              <ImagePlus />
+            </IconButton>
+            <EmojiPicker onEmojiSelect={addEmoji} />
+            <Textarea
+              ref={inputRef}
+              rows={1}
+              value={newMessage}
+              onChange={handleInputChange}
+              onKeyDown={handleKeyDown}
+              aria-label={`Message ${chatUser.username}`}
+              placeholder="Write a message"
+              maxLength={MAX_MESSAGE_LENGTH}
+              className="max-h-36 min-h-10 flex-1 resize-none bg-background py-2"
+            />
+            {newMessage.trim() ? (
+              <Button
+                type="submit"
+                size="icon"
+                aria-label="Send"
+                disabled={!isConnected}
+                className="ml-1 shrink-0"
+              >
+                <SendHorizontal />
+              </Button>
+            ) : (
+              <IconButton
+                label="Record a voice message"
+                onClick={() => setShowVoiceRecorder(true)}
+                disabled={!isConnected}
+                className="ml-1 shrink-0 text-muted-foreground"
+              >
+                <Mic />
+              </IconButton>
+            )}
+          </div>
+        </form>
+      )}
 
       <ImageUpload
         isOpen={showImageUpload}

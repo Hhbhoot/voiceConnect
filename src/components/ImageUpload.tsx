@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -43,11 +43,13 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
     }
   };
 
+  // Also when the chat closes this window
+  useEffect(() => {
+    if (!isOpen) resetState();
+  }, [isOpen]);
+
   const handleClose = () => {
-    if (!isUploading) {
-      resetState();
-      onClose();
-    }
+    if (!isUploading) onClose();
   };
 
   const processFile = (file: File) => {
@@ -114,7 +116,6 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
           caption.trim() || undefined,
         );
 
-        resetState();
         onClose();
       } else {
         throw new Error(result.error || "Upload failed");

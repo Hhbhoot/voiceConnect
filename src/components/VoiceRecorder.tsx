@@ -70,10 +70,10 @@ const VoiceRecorder = ({
     setIsPlaying(false);
   };
 
-  const close = () => {
-    reset();
-    onClose();
-  };
+  // Also when the chat closes this window, so the microphone never stays on
+  useEffect(() => {
+    if (!isOpen) reset();
+  }, [isOpen]);
 
   const start = async () => {
     try {
@@ -136,7 +136,7 @@ const VoiceRecorder = ({
   const isRecording = status === "recording" || status === "paused";
 
   return (
-    <Dialog open={isOpen} onOpenChange={close}>
+    <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>Voice message</DialogTitle>

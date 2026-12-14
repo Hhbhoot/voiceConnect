@@ -3,9 +3,9 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/components/ui/use-toast";
 import { useSocket } from "@/contexts/SocketContext";
+import { useLoadConversations } from "@/hooks/use-load-conversations";
 import type { Message } from "@/lib/messages";
 import { authService } from "@/services/auth";
-import { chatService } from "@/services/chat";
 import { notificationService } from "@/services/notifications";
 
 interface ChatNotificationContextType {
@@ -36,6 +36,7 @@ export const ChatNotificationProvider: React.FC<{
   children: React.ReactNode;
 }> = ({ children }) => {
   const { socket, isConnected } = useSocket();
+  const loadConversations = useLoadConversations();
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
@@ -60,18 +61,29 @@ export const ChatNotificationProvider: React.FC<{
       navigator.serviceWorker.removeEventListener("message", handleOpen);
   }, [navigate]);
 
-  // Also after reconnecting, as messages may have been missed
-  useEffect(() => {
-    if (!isConnected) return;
-    chatService
-      .getConversations()
+  const loadUnread = () => {
+    loadConversations()
       .then((conversations) =>
         setUnread(
           Object.fromEntries(conversations.map((c) => [c._id, c.unreadCount])),
         ),
       )
       .catch((error) => console.error("Error loading unread count:", error));
+  };
+
+  // Also after reconnecting, as messages may have been missed
+  useEffect(() => {
+    if (isConnected) loadUnread();
   }, [isConnected]);
+
+  // Unread messages of blocked people do not count
+  useEffect(() => {
+    if (!socket) return;
+    socket.on("blocks-changed", loadUnread);
+    return () => {
+      socket.off("blocks-changed", loadUnread);
+    };
+  }, [socket]);
 
   useEffect(() => {
     if (!socket) return;

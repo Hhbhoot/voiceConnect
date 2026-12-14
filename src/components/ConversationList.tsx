@@ -14,12 +14,14 @@ import PageHeader from "@/components/PageHeader";
 import SearchInput from "@/components/SearchInput";
 import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
+import { useBlocks } from "@/contexts/BlockContext";
 import { useSocket } from "@/contexts/SocketContext";
+import { useLoadConversations } from "@/hooks/use-load-conversations";
 import { formatShort } from "@/lib/format";
 import type { Message } from "@/lib/messages";
 import { cn } from "@/lib/utils";
 import { authService } from "@/services/auth";
-import { chatService, type Conversation } from "@/services/chat";
+import type { Conversation } from "@/services/chat";
 
 const Preview = ({ conversation }: { conversation: Conversation }) => {
   const { type, content, sender } = conversation.lastMessage;
@@ -47,6 +49,8 @@ interface ConversationListProps {
 const ConversationList = ({ activeUserId }: ConversationListProps) => {
   const navigate = useNavigate();
   const { socket, isConnected } = useSocket();
+  const { isBlocked } = useBlocks();
+  const loadConversations = useLoadConversations();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
@@ -57,7 +61,7 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
 
   const load = async () => {
     try {
-      setConversations(await chatService.getConversations());
+      setConversations(await loadConversations());
       setStatus("ready");
     } catch (error) {
       console.error("Error loading conversations:", error);
@@ -119,11 +123,13 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
     socket.on("messages-read", handleRead);
     socket.on("user-online", handleOnline);
     socket.on("user-offline", handleOffline);
+    socket.on("blocks-changed", load);
     return () => {
       socket.off("message", handleMessage);
       socket.off("messages-read", handleRead);
       socket.off("user-online", handleOnline);
       socket.off("user-offline", handleOffline);
+      socket.off("blocks-changed", load);
     };
   }, [socket]);
 
@@ -179,7 +185,8 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
           {matches.map((conversation) => {
             const { user, lastMessage, unreadCount } = conversation;
             const isActive = conversation._id === activeUserId;
-            const isUnread = unreadCount > 0;
+            const blocked = isBlocked(conversation._id);
+            const isUnread = unreadCount > 0 && !blocked;
             return (
               <li key={conversation._id}>
                 <button
@@ -193,7 +200,7 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
                     isActive ? "bg-accent" : "hover:bg-accent/60",
                   )}
                 >
-                  <UserAvatar user={user} online={user.isOnline} />
+                  <UserAvatar user={user} online={user.isOnline && !blocked} />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline justify-between gap-2">
                       <span
@@ -215,6 +222,11 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
                       )}
                     >
                       <Preview conversation={conversation} />
+                      {blocked && (
+                        <span className="shrink-0 text-xs font-medium">
+                          Blocked
+                        </span>
+                      )}
                       {isUnread && (
                         <span className="min-w-5 shrink-0 rounded-full bg-primary px-1.5 text-center text-xs font-medium leading-5 text-primary-foreground">
                           {unreadCount > 99 ? "99+" : unreadCount}
