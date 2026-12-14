@@ -401,6 +401,11 @@ test("a blocked person always sees the blocker as offline", async () => {
     id: alice.id,
     lastSeen: null,
   });
+  clear(bobSocket);
+  await block(); // Again: nothing new for bob
+  await wait(200);
+  assert.deepEqual(names(bobSocket), []);
+
   // Connected, but never sent "join"
   const silent = io(aliceSocket.io.uri, {
     auth: { token: bob.token },

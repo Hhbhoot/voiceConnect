@@ -41,10 +41,12 @@ export const block = async (req, res) => {
     }
 
     const pair = { blocker: userId, blocked: partnerId };
-    await Block.updateOne(pair, pair, { upsert: true }).catch((error) => {
-      // Blocked by another request at the same moment
-      if (error.code !== 11000) throw error;
-    });
+    const result = await Block.updateOne(pair, pair, { upsert: true }).catch(
+      (error) => {
+        // Blocked by another request at the same moment
+        if (error.code !== 11000) throw error;
+      },
+    );
 
     const io = req.app.get("io");
     endCallBetween(io, userId, partnerId);
@@ -52,7 +54,8 @@ export const block = async (req, res) => {
     // unread count of this chat.
     io.to(userId).emit("blocks-changed");
     io.to(userId).emit("messages-read", { conversationId: partnerId, userId });
-    syncPresenceFor(io, userId, partnerId);
+    // Repeating the request sends the blocked person nothing
+    if (result?.upsertedCount) syncPresenceFor(io, userId, partnerId);
 
     res.json({ message: "Blocked" });
   } catch (error) {
