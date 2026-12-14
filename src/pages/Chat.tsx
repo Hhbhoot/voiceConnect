@@ -97,6 +97,9 @@ const Chat = () => {
   const [hasUnseen, setHasUnseen] = useState(false);
   const viewportRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const blockButtonRef = useRef<HTMLButtonElement>(null);
+  const unblockButtonRef = useRef<HTMLButtonElement>(null);
+  const savingChangeRef = useRef<"block" | "unblock">(); // Started in this tab
   const chatUserIdRef = useRef(chatUser?.id);
   chatUserIdRef.current = chatUser?.id;
   // Scroll handling
@@ -383,6 +386,28 @@ const Chat = () => {
     }
     wasBlockedRef.current = blocked;
   }, [blocked]);
+
+  // The button that was pressed is gone or was disabled. Continue from there
+  // instead of the top of the page, unless the user has moved on.
+  useEffect(() => {
+    const change = savingChangeRef.current;
+    if (isSaving || !change) return;
+    savingChangeRef.current = undefined;
+    if (document.activeElement !== document.body) return;
+    if (blocked) unblockButtonRef.current?.focus();
+    else if (change === "unblock") inputRef.current?.focus();
+    else blockButtonRef.current?.focus();
+  }, [isSaving, blocked]);
+
+  const blockPartner = () => {
+    savingChangeRef.current = "block";
+    block(chatUser);
+  };
+
+  const unblockPartner = () => {
+    savingChangeRef.current = "unblock";
+    unblock(chatUser);
+  };
 
   // Messages that arrived while the tab was in the background
   useEffect(() => {
@@ -773,6 +798,7 @@ const Chat = () => {
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <IconButton
+                  ref={blockButtonRef}
                   label={`Block ${chatUser.username}`}
                   disabled={isSaving}
                 >
@@ -791,7 +817,7 @@ const Chat = () => {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => block(chatUser)}>
+                  <AlertDialogAction onClick={blockPartner}>
                     Block
                   </AlertDialogAction>
                 </AlertDialogFooter>
@@ -818,7 +844,9 @@ const Chat = () => {
             <EmptyState
               icon={MessageSquare}
               title="No messages yet"
-              description={`Say hello to ${chatUser.username}.`}
+              description={
+                blocked ? undefined : `Say hello to ${chatUser.username}.`
+              }
             />
           ) : (
             <div className="mx-auto max-w-3xl">
@@ -856,8 +884,9 @@ const Chat = () => {
             You blocked {chatUser.username}.
           </p>
           <Button
+            ref={unblockButtonRef}
             variant="outline"
-            onClick={() => unblock(chatUser)}
+            onClick={unblockPartner}
             disabled={isSaving}
           >
             Unblock

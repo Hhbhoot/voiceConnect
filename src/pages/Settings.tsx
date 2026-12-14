@@ -1,6 +1,6 @@
 import { useTheme } from "next-themes";
 import { LogOut } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import PageHeader from "@/components/PageHeader";
 import UserAvatar from "@/components/UserAvatar";
 import {
@@ -91,10 +91,29 @@ const VolumeRow = ({ label, value, onChange }: VolumeRowProps) => (
 
 const BlockedPeople = () => {
   const { blocked, status, isSaving, reload, unblock } = useBlocks();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const pressedRef = useRef<HTMLButtonElement | null>(null);
+
+  // The button that was pressed is gone, or was disabled if unblocking failed.
+  // Continue from there instead of the top of the page, unless the user has
+  // moved on.
+  useEffect(() => {
+    const pressed = pressedRef.current;
+    if (isSaving || !pressed) return;
+    pressedRef.current = null;
+    if (document.activeElement !== document.body) return;
+    (pressed.isConnected ? pressed : headingRef.current)?.focus();
+  }, [isSaving]);
 
   return (
     <div className="p-4">
-      <h3 className="text-sm font-medium">Blocked people</h3>
+      <h3
+        ref={headingRef}
+        tabIndex={-1}
+        className="rounded-sm text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        Blocked people
+      </h3>
       {status === "loading" && (
         <p role="status" className="text-sm text-muted-foreground">
           Loading...
@@ -132,7 +151,10 @@ const BlockedPeople = () => {
                 variant="outline"
                 size="sm"
                 aria-label={`Unblock ${person.username}`}
-                onClick={() => unblock(person)}
+                onClick={(event) => {
+                  pressedRef.current = event.currentTarget;
+                  unblock(person);
+                }}
                 disabled={isSaving}
               >
                 Unblock
