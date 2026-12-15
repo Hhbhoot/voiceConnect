@@ -359,6 +359,123 @@ test("typing and read receipts do not pass between them", async () => {
   await waitForEvent(bobSocket, "messages-read");
 });
 
+// Status of a message, by content, in the history of `account`
+const seenBy = async (account, partner, content) => {
+  const message = (await history(account, partner)).find(
+    (m) => m.content === content,
+  );
+  const { status, readAt, deliveredAt } = message;
+  return { status, readAt, deliveredAt };
+};
+const leaksHiddenStatus = (data) =>
+  JSON.stringify(data).includes("hiddenStatus");
+
+test("the blocker never learns that the blocked person read", async () => {
+  const [aliceSocket, aliceSecond] = [await tab(alice), await tab(alice)];
+  const [bobSocket, bobSecond] = [await tab(bob), await tab(bob)];
+  await send(aliceSocket, bob, "second");
+  const sent = await seenBy(alice, bob, "second");
+  assert.equal(sent.status, "sent");
+  await block();
+  await wait(100);
+  clear(aliceSocket, aliceSecond, bobSocket, bobSecond);
+
+  assert.equal((await conversation(bob, alice)).unreadCount, 1);
+  bobSocket.emit("join-chat", { chatPartnerId: alice.id });
+  const bobHistory = await waitForEvent(bobSocket, "chat-history");
+  bobSocket.emit("mark-messages-read", { senderId: alice.id });
+  assert.deepEqual(await waitForEvent(bobSecond, "messages-read"), {
+    conversationId: alice.id,
+    userId: bob.id,
+  });
+  const response = await request(`/api/chat/${bob.id}/${alice.id}/read`, {
+    method: "POST",
+    token: bob.token,
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await conversation(bob, alice)).unreadCount, 0);
+
+  // Alice sees it as sent, in her history, her chat and her chat list
+  assert.deepEqual(await seenBy(alice, bob, "second"), sent);
+  aliceSocket.emit("join-chat", { chatPartnerId: bob.id });
+  const aliceHistory = await waitForEvent(aliceSocket, "chat-history");
+  const { status, readAt, deliveredAt } = aliceHistory.find(
+    (m) => m.content === "second",
+  );
+  assert.deepEqual({ status, readAt, deliveredAt }, sent);
+  assert.equal((await conversation(alice, bob)).lastMessage.status, "sent");
+  await wait(200);
+  for (const socket of [aliceSocket, aliceSecond]) {
+    assert.deepEqual(events(socket, "messages-read"), []);
+  }
+
+  // Neither of them is told what was hidden
+  for (const [account, partner] of [
+    [bob, alice],
+    [alice, bob],
+  ]) {
+    assert.equal(leaksHiddenStatus(await history(account, partner)), false);
+    const list = await getJson(`/api/conversations/${account.id}`, account);
+    assert.equal(leaksHiddenStatus(list), false);
+  }
+  assert.equal(leaksHiddenStatus(bobHistory), false);
+  assert.equal(leaksHiddenStatus(aliceHistory), false);
+  for (const socket of [aliceSocket, aliceSecond, bobSocket, bobSecond]) {
+    assert.equal(leaksHiddenStatus(socket.received), false);
+  }
+
+  // After unblocking it stays as it looked during the block
+  await unblock();
+  clear(bobSocket, bobSecond);
+  bobSocket.emit("join-chat", { chatPartnerId: alice.id });
+  bobSocket.emit("mark-messages-read", { senderId: alice.id });
+  await waitForEvent(bobSecond, "messages-read");
+  assert.deepEqual(await seenBy(alice, bob, "second"), sent);
+  assert.equal((await conversation(bob, alice)).unreadCount, 0);
+
+  // Read receipts work again for new messages
+  await send(aliceSocket, bob, "third");
+  clear(aliceSocket, bobSecond);
+  bobSocket.emit("join-chat", { chatPartnerId: alice.id });
+  bobSocket.emit("mark-messages-read", { senderId: alice.id });
+  assert.deepEqual(await waitForEvent(aliceSocket, "messages-read"), {
+    conversationId: bob.id,
+    userId: bob.id,
+  });
+  assert.equal((await seenBy(alice, bob, "third")).status, "read");
+  assert.deepEqual(await seenBy(alice, bob, "second"), sent);
+});
+
+test("the blocker never learns that the blocked person opened the chat", async () => {
+  const aliceSocket = await tab(alice);
+  const [bobSocket, bobSecond] = [await tab(bob), await tab(bob)];
+  await send(aliceSocket, bob, "first");
+  const sent = await seenBy(alice, bob, "first");
+  await block();
+
+  bobSocket.emit("join-chat", { chatPartnerId: alice.id });
+  await waitForEvent(bobSocket, "chat-history");
+  assert.deepEqual(await seenBy(alice, bob, "first"), sent);
+  assert.equal((await conversation(bob, alice)).unreadCount, 1);
+
+  // After unblocking, opening and reading it leaves it as it looked
+  await unblock();
+  clear(bobSocket, bobSecond);
+  bobSocket.emit("join-chat", { chatPartnerId: alice.id });
+  bobSocket.emit("mark-messages-read", { senderId: alice.id });
+  await waitForEvent(bobSecond, "messages-read");
+  assert.deepEqual(await seenBy(alice, bob, "first"), sent);
+  assert.equal((await conversation(bob, alice)).unreadCount, 0);
+
+  await send(aliceSocket, bob, "third");
+  clear(aliceSocket);
+  bobSocket.emit("join-chat", { chatPartnerId: alice.id });
+  bobSocket.emit("mark-messages-read", { senderId: alice.id });
+  await waitForEvent(aliceSocket, "messages-read");
+  assert.equal((await seenBy(alice, bob, "third")).status, "read");
+  assert.deepEqual(await seenBy(alice, bob, "first"), sent);
+});
+
 test("blocking clears the unread count in all tabs of the blocker", async () => {
   const [first, second] = [await tab(alice), await tab(alice)];
   const bobSocket = await tab(bob);
