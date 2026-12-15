@@ -74,6 +74,12 @@ const messageSchema = new mongoose.Schema(
     // Users who never get to see this message, because they had blocked the
     // sender when it was sent. Must not leave the server.
     hiddenFor: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+    // How far the recipient got with this message while the sender had
+    // blocked them. The sender keeps seeing `status`. Must not leave the server.
+    hiddenStatus: {
+      type: String,
+      enum: ["delivered", "read"],
+    },
   },
   {
     timestamps: true,
@@ -114,6 +120,7 @@ messageSchema.methods.toJSON = function () {
   }
 
   delete messageObject.hiddenFor;
+  delete messageObject.hiddenStatus;
   delete messageObject.__v;
   return messageObject;
 };
@@ -213,6 +220,7 @@ messageSchema.statics.getRecentConversations = async function (
                 $and: [
                   { $eq: ["$recipient", new mongoose.Types.ObjectId(userId)] },
                   { $ne: ["$status", "read"] },
+                  { $ne: ["$hiddenStatus", "read"] },
                 ],
               },
               1,
@@ -252,24 +260,38 @@ messageSchema.statics.getRecentConversations = async function (
       $limit: limit,
     },
     {
-      $unset: "lastMessage.hiddenFor",
+      $unset: ["lastMessage.hiddenFor", "lastMessage.hiddenStatus"],
     },
   ]);
 
   return conversations;
 };
 
+// Marks the messages of `partnerId` to `userId` as read. When the partner has
+// blocked the user, or the user got the message during such a block, the read
+// is kept in `hiddenStatus`, so the partner never sees it.
 messageSchema.statics.markConversationAsRead = async function (
   userId,
   partnerId,
+  { blockedBySender = false } = {},
 ) {
+  const unread = {
+    sender: partnerId,
+    recipient: userId,
+    status: { $ne: "read" },
+    hiddenStatus: { $ne: "read" },
+    hiddenFor: { $ne: userId },
+  };
+  if (blockedBySender) {
+    await this.updateMany(unread, { $set: { hiddenStatus: "read" } });
+    return;
+  }
   await this.updateMany(
-    {
-      sender: partnerId,
-      recipient: userId,
-      status: { $ne: "read" },
-      hiddenFor: { $ne: userId },
-    },
+    { ...unread, hiddenStatus: "delivered" },
+    { $set: { hiddenStatus: "read" } },
+  );
+  await this.updateMany(
+    { ...unread, hiddenStatus: { $exists: false } },
     {
       $set: {
         status: "read",
@@ -283,6 +305,7 @@ messageSchema.statics.getUnreadCount = async function (userId) {
   return this.countDocuments({
     recipient: userId,
     status: { $ne: "read" },
+    hiddenStatus: { $ne: "read" },
     isDeleted: false,
     hiddenFor: { $ne: userId },
   });

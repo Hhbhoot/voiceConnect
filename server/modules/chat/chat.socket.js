@@ -92,23 +92,28 @@ export default (io, socket) => {
       const roomId = chatRoomId(userId, chatPartnerId);
       socket.join(roomId);
 
-      // Mark messages as delivered, unless the user blocked the sender
-      const { byUser } = await Block.between(userId, chatPartnerId);
-      if (!byUser) {
-        await Message.updateMany(
-          {
-            sender: chatPartnerId,
-            recipient: userId,
-            status: "sent",
-            hiddenFor: { $ne: userId },
+      // Mark messages as delivered. Nothing is recorded when the user
+      // blocked the sender. When the sender blocked the user, it is kept in
+      // hiddenStatus, so the sender keeps seeing "sent", also after unblocking.
+      const { byUser, byPartner } = await Block.between(userId, chatPartnerId);
+      const undelivered = {
+        sender: chatPartnerId,
+        recipient: userId,
+        status: "sent",
+        hiddenStatus: { $exists: false },
+        hiddenFor: { $ne: userId },
+      };
+      if (byPartner && !byUser) {
+        await Message.updateMany(undelivered, {
+          $set: { hiddenStatus: "delivered" },
+        });
+      } else if (!byUser) {
+        await Message.updateMany(undelivered, {
+          $set: {
+            status: "delivered",
+            deliveredAt: new Date(),
           },
-          {
-            $set: {
-              status: "delivered",
-              deliveredAt: new Date(),
-            },
-          },
-        );
+        });
       }
 
       // Send existing messages for this chat
@@ -253,12 +258,15 @@ export default (io, socket) => {
       // Users can only mark messages sent to themselves as read
       const recipientId = socket.userId;
 
-      // Reading the chat of someone you blocked is not recorded
+      // Reading the chat of someone you blocked is not recorded. When the
+      // sender blocked the reader, only the reader sees it as read.
       const { byUser, byPartner } = await Block.between(recipientId, senderId);
       if (byUser) return;
 
       // Mark messages as read in database
-      await Message.markConversationAsRead(recipientId, senderId);
+      await Message.markConversationAsRead(recipientId, senderId, {
+        blockedBySender: byPartner,
+      });
 
       // Notify both users that messages have been read
       // SenderId here is the one who SENT the messages (the partner), so we notify them that their messages were read
