@@ -15,6 +15,7 @@ import ConnectionBanner from "@/components/ConnectionBanner";
 import UserAvatar from "@/components/UserAvatar";
 import { useToast } from "@/components/ui/use-toast";
 import { useSocket } from "@/contexts/SocketContext";
+import { describeCameraError } from "@/lib/camera";
 import { formatDuration } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { authService, type User } from "@/services/auth";
@@ -27,9 +28,6 @@ interface CallState {
   isIncoming: boolean;
   isVideoCall?: boolean;
 }
-
-// Phones and tablets have a front and a back camera
-const hasTouch = window.matchMedia("(pointer: coarse)").matches;
 
 const UNAVAILABLE_MESSAGES: Record<string, string> = {
   offline: "is offline right now",
@@ -97,6 +95,10 @@ const CallScreen = ({
   >("connecting");
   const [isMuted, setIsMuted] = useState(false);
   const [isVideoOn, setIsVideoOn] = useState(isVideoCall);
+  const [canSwitchCamera, setCanSwitchCamera] = useState(false);
+  const [isSwitchingCamera, setIsSwitchingCamera] = useState(false);
+  // A back camera is not shown mirrored
+  const [isBackCamera, setIsBackCamera] = useState(false);
   const [isSpeakerOn, setIsSpeakerOn] = useState(true);
   const [callDuration, setCallDuration] = useState(0);
 
@@ -169,6 +171,10 @@ const CallScreen = ({
       }
 
       await webrtcService.addLocalStreamToPeer();
+      webrtcService
+        .canSwitchCamera()
+        .then(setCanSwitchCamera)
+        .catch(() => setCanSwitchCamera(false));
 
       if (isIncoming && offer) {
         // Answer incoming call
@@ -307,18 +313,30 @@ const CallScreen = ({
     setIsVideoOn(!videoDisabled);
   };
 
+  const showOwnVideo = () => {
+    const track = webrtcService.getCurrentLocalStream()?.getVideoTracks()[0];
+    // A new stream object, so that every browser shows the new camera
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = track ? new MediaStream([track]) : null;
+    }
+    setIsBackCamera(webrtcService.getCameraFacing() === "environment");
+  };
+
   const switchCamera = async () => {
+    if (isSwitchingCamera) return;
+    setIsSwitchingCamera(true);
     try {
-      const newStream = await webrtcService.switchCamera();
-      if (newStream && localVideoRef.current) {
-        localVideoRef.current.srcObject = newStream;
-      }
+      await webrtcService.switchCamera();
     } catch (error) {
       toast({
         title: "Could not switch camera",
-        description: "Please try again.",
+        description: describeCameraError(error),
         variant: "destructive",
       });
+    } finally {
+      if (!webrtcService.hasLiveCamera()) setIsVideoOn(false);
+      showOwnVideo();
+      setIsSwitchingCamera(false);
     }
   };
 
@@ -372,7 +390,8 @@ const CallScreen = ({
                 playsInline
                 muted
                 className={cn(
-                  "h-full w-full -scale-x-100 object-cover",
+                  "h-full w-full object-cover",
+                  !isBackCamera && "-scale-x-100",
                   !isVideoOn && "invisible",
                 )}
               />
@@ -433,10 +452,10 @@ const CallScreen = ({
               onClick={toggleVideo}
               isOff={!isVideoOn}
             />
-            {hasTouch && (
+            {canSwitchCamera && (
               <Control
                 icon={SwitchCamera}
-                label="Flip"
+                label={isSwitchingCamera ? "Switching" : "Flip"}
                 onClick={switchCamera}
               />
             )}

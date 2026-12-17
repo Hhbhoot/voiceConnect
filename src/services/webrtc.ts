@@ -1,6 +1,7 @@
 import { socketService } from "./socket";
 import { API_CONFIG, DEFAULT_ICE_SERVERS } from "@/config/env";
 import { authFetch } from "./auth";
+import { pickNextCamera } from "@/lib/camera";
 import { getSettings } from "./settings";
 
 export class WebRTCService {
@@ -197,46 +198,94 @@ export class WebRTCService {
     return false;
   }
 
-  async switchCamera() {
-    if (!this.isVideoCall || !this.localStream) return;
+  private isSwitchingCamera = false;
 
+  private async listCameras() {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    // Ids are empty until the user has allowed the camera
+    return devices.filter((d) => d.kind === "videoinput" && d.deviceId);
+  }
+
+  // Whether this device has another camera to switch to
+  async canSwitchCamera() {
+    if (!this.isVideoCall) return false;
+    return (await this.listCameras()).length > 1;
+  }
+
+  // "environment" for a back camera, when the browser says
+  getCameraFacing() {
+    return this.localStream?.getVideoTracks()[0]?.getSettings().facingMode;
+  }
+
+  private async openCamera(deviceId: string) {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      // No minimum size: some back cameras refuse one, e.g. held upright
+      video: {
+        deviceId: { exact: deviceId },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        frameRate: { ideal: 30 },
+      },
+    });
+    return stream.getVideoTracks()[0];
+  }
+
+  private async useVideoTrack(
+    newTrack: MediaStreamTrack,
+    oldTrack: MediaStreamTrack,
+  ) {
+    newTrack.enabled = oldTrack.enabled; // Video that was off stays off
+    const sender = this.peerConnection
+      ?.getSenders()
+      .find((s) => s.track?.kind === "video");
+    await sender?.replaceTrack(newTrack);
+    this.localStream?.removeTrack(oldTrack);
+    this.localStream?.addTrack(newTrack);
+  }
+
+  // Switches to the next camera and returns its track. If that camera can't be
+  // opened, the previous one is opened again and the error is thrown.
+  async switchCamera(): Promise<MediaStreamTrack | undefined> {
+    const oldTrack = this.localStream?.getVideoTracks()[0];
+    if (!this.isVideoCall || !oldTrack || this.isSwitchingCamera) return;
+
+    this.isSwitchingCamera = true;
+    const current = oldTrack.getSettings();
     try {
-      const videoTrack = this.localStream.getVideoTracks()[0];
-      if (videoTrack) {
-        const constraints = videoTrack.getConstraints();
-        // @ts-ignore - facingMode might not be in constraints type
-        const currentFacingMode = constraints.facingMode || "user";
-        const newFacingMode =
-          currentFacingMode === "user" ? "environment" : "user";
-
-        const newStream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            ...constraints,
-            facingMode: newFacingMode,
-          },
+      const next = pickNextCamera(await this.listCameras(), current);
+      if (!next) {
+        throw Object.assign(new Error("No other camera"), {
+          name: "NotFoundError",
         });
-
-        // Replace video track
-        const newVideoTrack = newStream.getVideoTracks()[0];
-        const sender = this.peerConnection
-          ?.getSenders()
-          .find((s) => s.track && s.track.kind === "video");
-
-        if (sender && newVideoTrack) {
-          await sender.replaceTrack(newVideoTrack);
-        }
-
-        // Update local stream
-        videoTrack.stop();
-        this.localStream.removeTrack(videoTrack);
-        this.localStream.addTrack(newVideoTrack);
-
-        return this.localStream;
       }
+
+      // Most phones can use only one camera at a time
+      oldTrack.stop();
+      let newTrack: MediaStreamTrack;
+      try {
+        newTrack = await this.openCamera(next.deviceId);
+      } catch (error) {
+        const previous = current.deviceId
+          ? await this.openCamera(current.deviceId).catch(() => null)
+          : null;
+        if (previous) await this.useVideoTrack(previous, oldTrack);
+        throw error;
+      }
+      await this.useVideoTrack(newTrack, oldTrack);
+      return newTrack;
     } catch (error) {
       console.error("Error switching camera:", error);
       throw error;
+    } finally {
+      this.isSwitchingCamera = false;
     }
+  }
+
+  // False when the camera was lost, e.g. after a failed switch
+  hasLiveCamera() {
+    return this.localStream
+      ?.getVideoTracks()
+      .some((track) => track.readyState === "live");
   }
 
   isVideoCallActive() {
