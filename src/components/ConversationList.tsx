@@ -119,14 +119,36 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
     const handleOnline = ({ id }: { id: string }) => setOnline(id, true);
     const handleOffline = ({ id }: { id: string }) => setOnline(id, false);
 
+    const handleProfile = (data: {
+      id: string;
+      username: string;
+      avatar: string;
+    }) =>
+      setConversations((prev) =>
+        prev.map((c) =>
+          c._id === data.id
+            ? {
+                ...c,
+                user: {
+                  ...c.user,
+                  username: data.username,
+                  avatar: data.avatar,
+                },
+              }
+            : c,
+        ),
+      );
+
     socket.on("message", handleMessage);
     socket.on("messages-read", handleRead);
+    socket.on("user-updated", handleProfile);
     socket.on("user-online", handleOnline);
     socket.on("user-offline", handleOffline);
     socket.on("blocks-changed", load);
     return () => {
       socket.off("message", handleMessage);
       socket.off("messages-read", handleRead);
+      socket.off("user-updated", handleProfile);
       socket.off("user-online", handleOnline);
       socket.off("user-offline", handleOffline);
       socket.off("blocks-changed", load);

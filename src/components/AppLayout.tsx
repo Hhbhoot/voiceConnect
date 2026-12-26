@@ -14,7 +14,7 @@ import UserAvatar from "@/components/UserAvatar";
 import { useChatNotifications } from "@/contexts/ChatNotificationContext";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { cn } from "@/lib/utils";
-import { authService } from "@/services/auth";
+import { useCurrentUser } from "@/hooks/use-current-user";
 
 interface NavItem {
   to: string;
@@ -55,7 +55,7 @@ const UnreadBadge = ({ className }: { className?: string }) => {
 const AppLayout = () => {
   const { pathname } = useLocation();
   const signOut = useSignOut();
-  const user = authService.getCurrentUser();
+  const user = useCurrentUser();
   const isCurrent = (item: NavItem) => item.paths.includes(pathname);
 
   return (

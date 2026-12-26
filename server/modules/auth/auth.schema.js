@@ -28,3 +28,12 @@ export const resetPasswordSchema = z.object({
   token: z.string().max(100),
   password,
 });
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, "Enter your current password").max(200),
+  newPassword: password,
+  deviceId: z
+    .string()
+    .regex(/^[0-9a-f]{32}$/)
+    .optional(),
+});

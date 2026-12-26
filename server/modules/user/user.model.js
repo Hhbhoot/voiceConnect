@@ -53,6 +53,11 @@ const userSchema = new mongoose.Schema(
         return `https://api.dicebear.com/7.x/avataaars/svg?seed=${this.username}`;
       },
     },
+    // Where the profile photo is stored, to delete it when it is replaced
+    avatarPublicId: {
+      type: String,
+      select: false,
+    },
     isOnline: {
       type: Boolean,
       default: false,
@@ -150,6 +155,7 @@ userSchema.methods.toJSON = function () {
   // Remove sensitive data
   delete userObject.password;
   delete userObject.passwordReset;
+  delete userObject.avatarPublicId;
   delete userObject.tokenVersion;
   delete userObject.socketId;
   delete userObject.__v;
