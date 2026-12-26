@@ -39,7 +39,8 @@ const send = async (subscription, payload, options) => {
 // Notifies the user's devices, except those showing the app right now (the app
 // itself informs them). Resolves to the number of devices reached.
 //
-// notification  { title, body, tag, url, ... } as used in public/sw.js
+// notification  { title, body, tag, url, ... } as used in public/sw.js, or a
+//               function that loads it, only called if a device needs it
 // ttl           seconds to keep trying while a device is off
 // topic         replaces an earlier undelivered notification with this topic
 // exceptDevice  device that caused the notification
@@ -62,19 +63,24 @@ export const notifyDevices = async (
     );
     if (exceptDevice) skipped.add(exceptDevice);
 
-    const payload = JSON.stringify(notification);
+    const targets = subscriptions.filter(
+      ({ deviceId }) => !skipped.has(deviceId),
+    );
+    if (targets.length === 0) return 0;
+
+    const payload = JSON.stringify(
+      typeof notification === "function" ? await notification() : notification,
+    );
     const results = await Promise.all(
-      subscriptions
-        .filter(({ deviceId }) => !skipped.has(deviceId))
-        .map((subscription) =>
-          send(subscription, payload, {
-            vapidDetails,
-            TTL: ttl,
-            topic,
-            urgency: "high",
-            timeout: SEND_TIMEOUT,
-          }),
-        ),
+      targets.map((subscription) =>
+        send(subscription, payload, {
+          vapidDetails,
+          TTL: ttl,
+          topic,
+          urgency: "high",
+          timeout: SEND_TIMEOUT,
+        }),
+      ),
     );
     return results.filter(Boolean).length;
   } catch (error) {

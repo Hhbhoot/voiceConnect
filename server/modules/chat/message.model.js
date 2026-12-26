@@ -342,9 +342,13 @@ messageSchema.statics.getRecentConversations = async function (
   return conversations;
 };
 
-messageSchema.statics.getUnreadCount = async function (userId) {
+messageSchema.statics.getUnreadCount = async function (
+  userId,
+  exceptSenders = [],
+) {
   return this.countDocuments({
     recipient: userId,
+    sender: { $nin: exceptSenders },
     status: { $ne: "read" },
     hiddenStatus: { $ne: "read" },
     isDeleted: false,

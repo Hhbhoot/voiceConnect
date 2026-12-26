@@ -382,7 +382,7 @@ const Chat = () => {
       console.error("Error loading chat history:", error);
       toast({
         title: "Messages could not be loaded",
-        description: "Check your connection and reload the page.",
+        description: "They appear when you are back online.",
         variant: "destructive",
       });
     } finally {

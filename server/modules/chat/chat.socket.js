@@ -15,6 +15,16 @@ const shorten = (text, maxLength = 120) => {
     : text;
 };
 
+// For the number on the app's icon. A notification is sent without it if
+// counting fails.
+const countUnread = async (userId) => {
+  try {
+    return await Message.getUnreadCount(userId, await Block.blockedBy(userId));
+  } catch (error) {
+    console.error("Error counting unread messages:", error);
+  }
+};
+
 // Attachment details by message type. The URL comes from the upload API.
 const toAttachment = (message) => {
   if (message.type === "image" && message.imageUrl) {
@@ -179,13 +189,14 @@ export default (io, socket) => {
         notifyDevices(
           io,
           recipientId,
-          {
+          async () => ({
             type: "chat",
             title: socket.username,
             body: shorten(saved.content),
             tag: `chat-${socket.userId}`,
             url: `/chat?user=${socket.userId}`,
-          },
+            unreadCount: await countUnread(recipientId),
+          }),
           { ttl: 3 * DAY, topic: socket.userId },
         );
       }

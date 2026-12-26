@@ -133,6 +133,27 @@ test("a message reaches every device when the app is closed", async () => {
   }
 });
 
+test("a message comes with the number of unread messages", async () => {
+  const carol = await (await signUp(`carol${round}`)).json();
+  const carolSocket = await connect(carol);
+  await carolSocket.timeout(3000).emitWithAck("send-message", {
+    recipientId: bob.user.id,
+    message: { content: "from carol", type: "text" },
+  });
+  const phone = await addDevice(bob);
+  await sendMessage("one");
+  assert.equal((await waitForPush(phone)).unreadCount, 2);
+
+  // Those of blocked people do not count
+  await request(`/api/blocks/${carol.user.id}`, {
+    method: "PUT",
+    token: bob.token,
+  });
+  await sendMessage("two");
+  assert.equal((await waitForPush(phone, 2)).unreadCount, 2);
+  carolSocket.disconnect();
+});
+
 test("long messages are shortened without cutting emoji", async () => {
   const phone = await addDevice(bob);
   await sendMessage("😀".repeat(300));
