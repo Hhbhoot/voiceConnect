@@ -17,5 +17,25 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Messages",
+      "url": "/messages",
+      "icons": [
+        {
+          "src": "/shortcut-messages.png",
+          "sizes": "96x96",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Calls",
+      "url": "/history",
+      "icons": [
+        { "src": "/shortcut-calls.png", "sizes": "96x96", "type": "image/png" }
+      ]
+    }
   ]
 }
