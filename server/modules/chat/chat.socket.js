@@ -132,6 +132,10 @@ export default (io, socket) => {
       if (!isValidId(recipientId) || !message) {
         return respond({ ok: false, error: "Invalid message" });
       }
+      // Written before someone else signed in in the same browser
+      if (message.senderId && message.senderId !== socket.userId) {
+        return respond({ ok: false, error: "You are no longer signed in" });
+      }
       if (!(await User.exists({ _id: recipientId }))) {
         return respond({ ok: false, error: "This user no longer exists" });
       }
@@ -203,7 +207,12 @@ export default (io, socket) => {
         return respond({ ok: false, error: first.message });
       }
       console.error("Send message error:", error);
-      respond({ ok: false, error: "The message could not be saved" });
+      // Not the fault of the message, so the app may try again by itself
+      respond({
+        ok: false,
+        error: "The message could not be saved",
+        retry: true,
+      });
     }
   });
 
