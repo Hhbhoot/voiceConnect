@@ -57,10 +57,15 @@ const Dashboard = () => {
         lastSeen: data.lastSeen === null ? undefined : new Date().toISOString(),
       });
 
+    const handleProfile = ({ id, username, avatar }: User) =>
+      update(id, { username, avatar });
+
     socket.on("user-online", handleOnline);
     socket.on("user-offline", handleOffline);
+    socket.on("user-updated", handleProfile);
     socket.on("blocks-changed", loadUsers);
     return () => {
+      socket.off("user-updated", handleProfile);
       socket.off("user-online", handleOnline);
       socket.off("user-offline", handleOffline);
       socket.off("blocks-changed", loadUsers);

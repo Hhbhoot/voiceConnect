@@ -89,6 +89,8 @@ const Chat = () => {
   const [isTyping, setIsTyping] = useState(false);
   const [partnerTyping, setPartnerTyping] = useState(false);
   const [isOnline, setIsOnline] = useState(chatUser?.isOnline ?? false);
+  // A new name or photo of the other person, while this chat is open
+  const [partnerProfile, setPartnerProfile] = useState<Partial<User>>({});
   const [showImageUpload, setShowImageUpload] = useState(false);
   const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
@@ -126,6 +128,7 @@ const Chat = () => {
     }
 
     setIsOnline(chatUser.isOnline ?? false);
+    setPartnerProfile({});
 
     // Start empty when switching to another person
     setMessages([]);
@@ -231,6 +234,7 @@ const Chat = () => {
       socket.on("stop-typing", handleStopTyping);
       socket.on("user-online", handleUserOnline);
       socket.on("user-offline", handleUserOffline);
+      socket.on("user-updated", handlePartnerProfile);
 
       return () => {
         // Leave the chat room
@@ -247,6 +251,7 @@ const Chat = () => {
         socket.off("stop-typing", handleStopTyping);
         socket.off("user-online", handleUserOnline);
         socket.off("user-offline", handleUserOffline);
+        socket.off("user-updated", handlePartnerProfile);
         listenersSetupRef.current = false;
         chatRoomJoinedRef.current = false;
       };
@@ -449,6 +454,10 @@ const Chat = () => {
       statusChangesRef.current += 1;
       setIsOnline(true);
     }
+  };
+
+  const handlePartnerProfile = ({ id, username, avatar }: User) => {
+    if (id === chatUser?.id) setPartnerProfile({ username, avatar });
   };
 
   const handleUserOffline = (userData: { id: string }) => {
@@ -656,6 +665,8 @@ const Chat = () => {
 
   if (!chatUser) return <NoPartner />;
 
+  const partner = { ...chatUser, ...partnerProfile };
+
   const isOwn = (message: Message) => message.senderId === currentUser?.id;
 
   const renderMessage = (message: Message, index: number) => {
@@ -764,10 +775,10 @@ const Chat = () => {
         >
           <ArrowLeft />
         </IconButton>
-        <UserAvatar user={chatUser} online={isOnline && !blocked} />
+        <UserAvatar user={partner} online={isOnline && !blocked} />
         <div className="min-w-0 flex-1">
           <h1 className="truncate font-semibold leading-tight">
-            {chatUser.username}
+            {partner.username}
           </h1>
           <p className="text-sm text-muted-foreground" aria-live="polite">
             {blocked
@@ -799,7 +810,7 @@ const Chat = () => {
               <AlertDialogTrigger asChild>
                 <IconButton
                   ref={blockButtonRef}
-                  label={`Block ${chatUser.username}`}
+                  label={`Block ${partner.username}`}
                   disabled={isSaving}
                 >
                   <Ban />
@@ -807,9 +818,7 @@ const Chat = () => {
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>
-                    Block {chatUser.username}?
-                  </AlertDialogTitle>
+                  <AlertDialogTitle>Block {partner.username}?</AlertDialogTitle>
                   <AlertDialogDescription>
                     They can't message or call you, and they won't be told. You
                     can unblock them here or in Settings.
@@ -845,7 +854,7 @@ const Chat = () => {
               icon={MessageSquare}
               title="No messages yet"
               description={
-                blocked ? undefined : `Say hello to ${chatUser.username}.`
+                blocked ? undefined : `Say hello to ${partner.username}.`
               }
             />
           ) : (
@@ -881,7 +890,7 @@ const Chat = () => {
       {blocked ? (
         <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <p className="min-w-0 break-words text-sm text-muted-foreground">
-            You blocked {chatUser.username}.
+            You blocked {partner.username}.
           </p>
           <Button
             ref={unblockButtonRef}
@@ -913,7 +922,7 @@ const Chat = () => {
               value={newMessage}
               onChange={handleInputChange}
               onKeyDown={handleKeyDown}
-              aria-label={`Message ${chatUser.username}`}
+              aria-label={`Message ${partner.username}`}
               placeholder="Write a message"
               maxLength={MAX_MESSAGE_LENGTH}
               className="max-h-36 min-h-10 flex-1 resize-none bg-background py-2"

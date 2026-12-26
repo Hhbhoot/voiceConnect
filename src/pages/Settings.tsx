@@ -1,7 +1,7 @@
 import { useTheme } from "next-themes";
-import { LogOut } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import PageHeader from "@/components/PageHeader";
+import ProfileSettings from "@/components/ProfileSettings";
 import UserAvatar from "@/components/UserAvatar";
 import {
   AlertDialog,
@@ -21,7 +21,6 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/use-toast";
 import { useBlocks } from "@/contexts/BlockContext";
-import { useSignOut } from "@/hooks/use-sign-out";
 import { authService } from "@/services/auth";
 import { notificationService } from "@/services/notifications";
 import { disablePush, enablePush } from "@/services/push";
@@ -174,8 +173,6 @@ const needsInstall =
     (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 
 const Settings = () => {
-  const currentUser = authService.getCurrentUser();
-  const signOut = useSignOut();
   const { theme, setTheme } = useTheme();
   const [settings, setSettings] = useState<AppSettings>(getSettings);
   const { toast } = useToast();
@@ -220,16 +217,7 @@ const Settings = () => {
       <PageHeader title="Settings" />
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-2xl space-y-8 px-4 py-6 sm:px-6">
-          <section className="flex items-center gap-4 rounded-lg border bg-card p-4">
-            <UserAvatar user={currentUser} size="lg" />
-            <p className="min-w-0 flex-1 truncate text-lg font-semibold">
-              {currentUser?.username}
-            </p>
-            <Button variant="outline" onClick={signOut}>
-              <LogOut />
-              Sign out
-            </Button>
-          </section>
+          <ProfileSettings />
 
           <Section title="Appearance">
             <Row label="Theme">

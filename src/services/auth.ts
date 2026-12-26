@@ -44,6 +44,9 @@ const post = async (path: string, body: unknown) => {
   return data;
 };
 
+// Sent on window when the signed-in user's name or photo changes
+export const USER_CHANGED_EVENT = "voiceconnect-user-changed";
+
 class AuthService {
   login(email: string, password: string): Promise<AuthResponse> {
     return this.startSession("login", { email, password });
@@ -86,6 +89,17 @@ class AuthService {
   getCurrentUser(): User | null {
     const userStr = localStorage.getItem("user");
     return userStr ? JSON.parse(userStr) : null;
+  }
+
+  updateCurrentUser(changes: Partial<User>) {
+    const user = this.getCurrentUser();
+    if (!user) return;
+    localStorage.setItem("user", JSON.stringify({ ...user, ...changes }));
+    window.dispatchEvent(new Event(USER_CHANGED_EVENT));
+  }
+
+  saveToken(token: string) {
+    localStorage.setItem("token", token);
   }
 
   getToken(): string | null {
