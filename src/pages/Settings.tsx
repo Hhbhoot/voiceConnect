@@ -1,5 +1,6 @@
 import { useTheme } from "next-themes";
 import { useEffect, useRef, useState } from "react";
+import InstallInstructions from "@/components/InstallInstructions";
 import PageHeader from "@/components/PageHeader";
 import ProfileSettings from "@/components/ProfileSettings";
 import UserAvatar from "@/components/UserAvatar";
@@ -22,6 +23,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/use-toast";
 import { useBlocks } from "@/contexts/BlockContext";
 import { authService } from "@/services/auth";
+import { install, useInstallMethod } from "@/services/install";
 import { notificationService } from "@/services/notifications";
 import { profileService } from "@/services/profile";
 import { disablePush, enablePush } from "@/services/push";
@@ -50,7 +52,7 @@ interface RowProps {
   id?: string; // Of the control, to connect it to its label
   label: string;
   description?: React.ReactNode;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }
 
 const Row = ({ id, label, description, children }: RowProps) => (
@@ -63,7 +65,7 @@ const Row = ({ id, label, description, children }: RowProps) => (
         <div className="text-sm text-muted-foreground">{description}</div>
       )}
     </div>
-    <div className="shrink-0">{children}</div>
+    {children && <div className="shrink-0">{children}</div>}
   </div>
 );
 
@@ -241,16 +243,38 @@ const ReadReceipts = () => {
   );
 };
 
-// iPhones and iPads only allow notifications for apps on the home screen
-const needsInstall =
-  !("Notification" in window) &&
-  (/iPhone|iPad/.test(navigator.userAgent) ||
-    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+const InstallApp = () => {
+  const method = useInstallMethod();
+  if (!method) return null;
+  return (
+    <Section title="App">
+      <Row
+        label="Install VoiceConnect"
+        description={
+          method === "button" ? (
+            "Open it from its own icon, like any other app."
+          ) : (
+            <InstallInstructions />
+          )
+        }
+      >
+        {method === "button" && (
+          <Button variant="outline" size="sm" onClick={install}>
+            Install
+          </Button>
+        )}
+      </Row>
+    </Section>
+  );
+};
 
 const Settings = () => {
   const { theme, setTheme } = useTheme();
   const [settings, setSettings] = useState<AppSettings>(getSettings);
   const { toast } = useToast();
+  // iPhones and iPads only allow notifications for installed apps
+  const needsInstall =
+    useInstallMethod() === "instructions" && !("Notification" in window);
 
   const updateSettings = (changes: Partial<AppSettings>) => {
     const updated = { ...settings, ...changes };
@@ -306,6 +330,8 @@ const Settings = () => {
             </Row>
           </Section>
 
+          <InstallApp />
+
           <Section title="Notifications and calls">
             <Row
               id="notifications"
@@ -315,8 +341,8 @@ const Settings = () => {
                   Calls and messages, even when the app is closed.
                   {needsInstall && (
                     <span className="mt-1 block text-foreground">
-                      On iPhone and iPad, first add this app to your home
-                      screen: tap Share, then Add to Home Screen.
+                      On iPhone and iPad, install the app first, as described
+                      above.
                     </span>
                   )}
                 </>

@@ -3,6 +3,7 @@ import { MessageSquare, Phone, RotateCw, Users, Video } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import EmptyState from "@/components/EmptyState";
 import IconButton from "@/components/IconButton";
+import InstallPrompt from "@/components/InstallPrompt";
 import ListSkeleton from "@/components/ListSkeleton";
 import NotificationPrompt from "@/components/NotificationPrompt";
 import PageHeader from "@/components/PageHeader";
@@ -146,7 +147,7 @@ const Dashboard = () => {
       />
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
-          <NotificationPrompt />
+          <NotificationPrompt fallback={<InstallPrompt />} />
           <SearchInput
             label="Search contacts"
             value={searchQuery}
