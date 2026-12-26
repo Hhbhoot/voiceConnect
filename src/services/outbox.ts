@@ -135,7 +135,7 @@ const upload = async (
     : { audioUrl: url };
 };
 
-const send = async (message: OutboxMessage): Promise<Message> => {
+const send = async (message: OutboxMessage): Promise<Message | null> => {
   const socket = socketService.getSocket();
   if (!socket?.connected) throw new Error("No connection");
   const reply = await socket.timeout(SEND_TIMEOUT).emitWithAck("send-message", {
@@ -150,6 +150,7 @@ const send = async (message: OutboxMessage): Promise<Message> => {
       caption: message.caption,
       audioUrl: message.audioUrl,
       duration: message.duration,
+      replyTo: message.replyTo?.id,
     },
   });
   if (reply.ok) return reply.message;

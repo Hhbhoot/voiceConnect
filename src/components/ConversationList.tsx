@@ -35,7 +35,10 @@ import type { Conversation } from "@/services/chat";
 import { outbox } from "@/services/outbox";
 
 const Preview = ({ conversation }: { conversation: Conversation }) => {
-  const { type, content, sender, status, delivery } = conversation.lastMessage;
+  const { type, content, sender, status, delivery, isDeleted } =
+    conversation.lastMessage;
+  if (isDeleted)
+    return <span className="truncate italic">Message deleted</span>;
   const isOwn = sender === authService.getCurrentUser()?.id;
   return (
     <span className="flex min-w-0 items-center gap-1">
@@ -177,6 +180,23 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
       if (isNewer) flushSync(() => handleMessage(message));
     };
 
+    const handleChanged = (message: Message) => {
+      if (message.isDeleted) {
+        load(); // It may have been unread
+        return;
+      }
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.lastMessage._id === message.id
+            ? {
+                ...c,
+                lastMessage: { ...c.lastMessage, content: message.content },
+              }
+            : c,
+        ),
+      );
+    };
+
     const setLastStatus = (receipt: ReceiptEvent, status: MessageStatus) =>
       setConversations((prev) =>
         prev.map((c) =>
@@ -241,6 +261,8 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
 
     const stopListening = outbox.onSent(handleSent);
     socket.on("message", handleMessage);
+    socket.on("message-changed", handleChanged);
+    socket.on("message-removed", load);
     socket.on("messages-delivered", handleDelivered);
     socket.on("messages-read", handleRead);
     socket.on("user-updated", handleProfile);
@@ -250,6 +272,8 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
     return () => {
       stopListening();
       socket.off("message", handleMessage);
+      socket.off("message-changed", handleChanged);
+      socket.off("message-removed", load);
       socket.off("messages-delivered", handleDelivered);
       socket.off("messages-read", handleRead);
       socket.off("user-updated", handleProfile);

@@ -34,8 +34,9 @@ export interface OutboxTransport {
     message: OutboxMessage,
     signal: AbortSignal,
   ) => Promise<Partial<OutboxMessage>>;
-  // Resolves to the message as saved by the server
-  send: (message: OutboxMessage) => Promise<Message>;
+  // Resolves to the message as saved by the server, or to nothing if the user
+  // deleted it on another device since
+  send: (message: OutboxMessage) => Promise<Message | null>;
 }
 
 // The server does not accept the message: trying again by itself is no use.
@@ -280,8 +281,10 @@ export class Outbox {
 
       const saved = await transport.send(message);
       if (!find()) return;
-      this.notify(this.sentListeners, saved);
-      this.options.announce?.(saved);
+      if (saved) {
+        this.notify(this.sentListeners, saved);
+        this.options.announce?.(saved);
+      }
       this.remove(clientId);
     } catch (error) {
       const message = find();

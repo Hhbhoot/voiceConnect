@@ -1,5 +1,23 @@
 import mongoose from "mongoose";
 
+const QUOTE_LENGTH = 200;
+
+// What is needed of the message a reply refers to, see toQuote
+export const QUOTED = {
+  path: "replyTo",
+  select:
+    "sender type content contentForRecipient isDeleted hiddenFor deletedFor",
+};
+
+// Only messages this user can see
+export const visibleTo = (userId) => ({
+  hiddenFor: { $ne: userId },
+  deletedFor: { $ne: userId },
+});
+
+export const canSee = ({ hiddenFor, deletedFor }, userId) =>
+  ![...hiddenFor, ...deletedFor].some((id) => id.equals(userId));
+
 const messageSchema = new mongoose.Schema(
   {
     sender: {
@@ -70,6 +88,17 @@ const messageSchema = new mongoose.Schema(
     deletedAt: {
       type: Date,
     },
+    // The message this one replies to
+    replyTo: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Message",
+    },
+    // What the recipient keeps seeing if the message was edited while they had
+    // blocked the sender. Must not leave the server.
+    contentForRecipient: String,
+    editedAtForRecipient: Date,
+    // Users who deleted this message for themselves. Must not leave the server.
+    deletedFor: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
     // Users who never get to see this message, because they had blocked the
     // sender when it was sent. Must not leave the server.
     hiddenFor: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
@@ -111,17 +140,21 @@ messageSchema.methods.toJSON = function () {
   delete messageObject._id;
 
   // Convert populated user _ids to id as well
-  if (messageObject.sender && messageObject.sender._id) {
+  if (message.populated("sender") && messageObject.sender) {
     messageObject.sender.id = messageObject.sender._id;
     delete messageObject.sender._id;
   }
-  if (messageObject.recipient && messageObject.recipient._id) {
+  if (message.populated("recipient") && messageObject.recipient) {
     messageObject.recipient.id = messageObject.recipient._id;
     delete messageObject.recipient._id;
   }
 
   delete messageObject.hiddenFor;
   delete messageObject.hiddenStatus;
+  delete messageObject.contentForRecipient;
+  delete messageObject.editedAtForRecipient;
+  delete messageObject.deletedFor;
+  delete messageObject.replyTo; // See toJSONFor
   delete messageObject.__v;
   return messageObject;
 };
@@ -136,16 +169,42 @@ const removeProgress = (message) => {
   return message;
 };
 
+// An edit the recipient must not know about
+const undoHiddenEdit = (
+  message,
+  { contentForRecipient, editedAtForRecipient },
+) => {
+  if (contentForRecipient === undefined) return message;
+  message.content = contentForRecipient;
+  message.isEdited = Boolean(editedAtForRecipient);
+  message.editedAt = editedAtForRecipient;
+  return message;
+};
+
+// The start of the message a reply refers to, as this user may see it
+const toQuote = (original, userId) => {
+  if (!original) return undefined;
+  if (original.isDeleted || !canSee(original, userId))
+    return { id: original.id, isDeleted: true };
+  const isOwn = original.sender.equals(userId);
+  const content =
+    (isOwn ? undefined : original.contentForRecipient) ?? original.content;
+  return {
+    id: original.id,
+    senderId: original.sender.toString(),
+    type: original.type,
+    content: [...content].slice(0, QUOTE_LENGTH).join(""),
+  };
+};
+
+// Populate QUOTED first
 messageSchema.methods.toJSONFor = function (userId) {
   const sender = this.sender?._id ?? this.sender;
   const message = this.toJSON();
-  return sender?.toString() === userId ? message : removeProgress(message);
-};
-
-messageSchema.methods.softDelete = async function () {
-  this.isDeleted = true;
-  this.deletedAt = new Date();
-  await this.save();
+  message.replyTo = toQuote(this.replyTo, userId);
+  return sender?.toString() === userId
+    ? message
+    : undoHiddenEdit(removeProgress(message), this);
 };
 
 // Static methods
@@ -163,8 +222,7 @@ messageSchema.statics.getConversation = function (
       { sender: userId, recipient: partnerId },
       { sender: partnerId, recipient: userId },
     ],
-    isDeleted: false,
-    hiddenFor: { $ne: userId },
+    ...visibleTo(userId),
   };
 
   if (before) {
@@ -182,6 +240,7 @@ messageSchema.statics.getConversation = function (
   return this.find(query)
     .populate("sender", "username avatar")
     .populate("recipient", "username avatar")
+    .populate(QUOTED)
     .sort({ createdAt: -1, _id: -1 })
     .limit(limit);
 };
@@ -197,8 +256,7 @@ messageSchema.statics.getRecentConversations = async function (
           { sender: new mongoose.Types.ObjectId(userId) },
           { recipient: new mongoose.Types.ObjectId(userId) },
         ],
-        isDeleted: false,
-        hiddenFor: { $ne: new mongoose.Types.ObjectId(userId) },
+        ...visibleTo(new mongoose.Types.ObjectId(userId)),
       },
     },
     {
@@ -222,6 +280,7 @@ messageSchema.statics.getRecentConversations = async function (
                   { $eq: ["$recipient", new mongoose.Types.ObjectId(userId)] },
                   { $ne: ["$status", "read"] },
                   { $ne: ["$hiddenStatus", "read"] },
+                  { $ne: ["$isDeleted", true] },
                 ],
               },
               1,
@@ -261,12 +320,24 @@ messageSchema.statics.getRecentConversations = async function (
       $limit: limit,
     },
     {
-      $unset: ["lastMessage.hiddenFor", "lastMessage.hiddenStatus"],
+      $unset: [
+        "lastMessage.hiddenFor",
+        "lastMessage.deletedFor",
+        "lastMessage.hiddenStatus",
+      ],
     },
   ]);
 
   for (const { lastMessage } of conversations) {
-    if (lastMessage.sender.toString() !== userId) removeProgress(lastMessage);
+    const { contentForRecipient, editedAtForRecipient } = lastMessage;
+    delete lastMessage.contentForRecipient;
+    delete lastMessage.editedAtForRecipient;
+    if (lastMessage.sender.toString() !== userId) {
+      undoHiddenEdit(removeProgress(lastMessage), {
+        contentForRecipient,
+        editedAtForRecipient,
+      });
+    }
   }
   return conversations;
 };
@@ -277,7 +348,7 @@ messageSchema.statics.getUnreadCount = async function (userId) {
     status: { $ne: "read" },
     hiddenStatus: { $ne: "read" },
     isDeleted: false,
-    hiddenFor: { $ne: userId },
+    ...visibleTo(userId),
   });
 };
 

@@ -92,12 +92,19 @@ export const ChatNotificationProvider: React.FC<{
     };
   }, [socket]);
 
-  // Unread messages of blocked people do not count
+  // Unread messages of blocked people do not count, nor do deleted ones
   useEffect(() => {
     if (!socket) return;
+    const handleChanged = ({ isDeleted }: Message) => {
+      if (isDeleted) loadUnread();
+    };
     socket.on("blocks-changed", loadUnread);
+    socket.on("message-changed", handleChanged);
+    socket.on("message-removed", loadUnread);
     return () => {
       socket.off("blocks-changed", loadUnread);
+      socket.off("message-changed", handleChanged);
+      socket.off("message-removed", loadUnread);
     };
   }, [socket]);
 

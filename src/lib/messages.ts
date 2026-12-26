@@ -20,6 +20,15 @@ export interface ReceiptEvent {
   hasNewer?: boolean;
 }
 
+// The start of the message a reply refers to
+export interface Quote {
+  id: string;
+  senderId?: string;
+  type?: Message["type"];
+  content?: string;
+  isDeleted?: boolean; // Or this user cannot see it: there is only the id
+}
+
 export interface Message {
   id: string;
   senderId: string;
@@ -34,6 +43,10 @@ export interface Message {
   audioUrl?: string;
   duration?: number;
   status?: MessageStatus;
+  isEdited?: boolean;
+  editedAt?: string;
+  isDeleted?: boolean; // By the sender, for everyone. It has no content then.
+  replyTo?: Quote;
   // Set by this app when sending. A retry keeps it, so the server can tell.
   clientId?: string;
   // Only on messages the server has not confirmed yet
@@ -52,6 +65,10 @@ export const fromHistory = (msg: any): Message => ({
   timestamp: msg.createdAt,
   type: msg.type,
   status: msg.status,
+  isEdited: msg.isEdited,
+  editedAt: msg.editedAt,
+  isDeleted: msg.isDeleted,
+  replyTo: msg.replyTo,
   imageUrl: msg.type === "image" ? msg.attachment?.url : undefined,
   caption: msg.type === "image" ? msg.attachment?.caption : undefined,
   audioUrl: msg.type === "voice" ? msg.attachment?.url : undefined,
@@ -62,6 +79,17 @@ const isSame = (a: Message, b: Message) =>
   a.id === b.id ||
   (!!a.clientId && a.clientId === b.clientId && a.senderId === b.senderId);
 
+// An answer from the server may be older than a change that was already shown
+const newest = (known: Message, incoming: Message): Message => {
+  const isOutdated =
+    (known.isDeleted && !incoming.isDeleted) ||
+    (!incoming.isDeleted && (known.editedAt ?? "") > (incoming.editedAt ?? ""));
+  return {
+    ...(isOutdated ? known : incoming),
+    status: furthest(known.status, incoming.status),
+  };
+};
+
 // Adds messages, replacing the ones already shown
 export const mergeMessages = (
   current: Message[],
@@ -70,12 +98,35 @@ export const mergeMessages = (
   const kept = current.filter((m) => !incoming.some((n) => isSame(m, n)));
   const updated = incoming.map((m) => {
     const known = current.find((n) => isSame(m, n));
-    return known ? { ...m, status: furthest(known.status, m.status) } : m;
+    return known ? newest(known, m) : m;
   });
   return [...kept, ...updated].sort(
     (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
   );
 };
+
+export const toQuote = ({ id, senderId, type, content }: Message): Quote => ({
+  id,
+  senderId,
+  type,
+  content: [...content].slice(0, 200).join(""), // As the server does
+});
+
+// A message was edited or deleted. Replies to it show that too.
+export const applyChange = (messages: Message[], changed: Message): Message[] =>
+  messages.map((m) => {
+    if (m.id === changed.id) return newest(m, changed);
+    if (m.replyTo?.id !== changed.id) return m;
+    const replyTo = changed.isDeleted
+      ? { id: changed.id, isDeleted: true }
+      : toQuote(changed);
+    return { ...m, replyTo };
+  });
+
+// Same limit as the server
+const EDIT_LIMIT = 15 * 60 * 1000;
+export const canEdit = ({ type, timestamp }: Message) =>
+  type === "text" && Date.now() - new Date(timestamp).getTime() < EDIT_LIMIT;
 
 // Adds the user's own messages that wait to be sent, except those the server
 // already has: its answer may have been lost
@@ -98,6 +149,8 @@ export const applyReceipt = (
       : m,
   );
 
+const timeOf = ({ timestamp }: Message) => new Date(timestamp).getTime();
+
 // Applies the newest page of the conversation, e.g. after reconnecting. If its
 // oldest message is not shown yet, there may be more that were missed before
 // it: older ones are dropped rather than leaving an invisible gap.
@@ -105,12 +158,36 @@ export const applyLatestPage = (
   current: Message[],
   latest: Message[],
 ): Message[] => {
+  if (latest.length === 0) return current;
   const [oldest] = latest;
-  const hasGap =
-    latest.length >= PAGE_SIZE && !current.some((m) => isSame(m, oldest));
-  const start = hasGap ? new Date(oldest.timestamp) : new Date(0);
+  const connects =
+    latest.length >= PAGE_SIZE && current.some((m) => isSame(m, oldest));
+  const start = connects ? timeOf(oldest) : -Infinity;
+  // Newer ones were sent after the server read this page
+  const end = timeOf(latest[latest.length - 1]);
+  const kept = current.filter(
+    (m) =>
+      timeOf(m) <= start || timeOf(m) > end || latest.some((n) => isSame(m, n)),
+  );
+  return mergeMessages(kept, latest);
+};
+
+// Updates messages that are already shown with an older page, which ends where
+// the message `next` begins. The user deleted those that are missing from it.
+export const refreshPage = (
+  current: Message[],
+  page: Message[],
+  next: Message,
+): Message[] => {
+  const start = page.length > 0 ? timeOf(page[0]) : -Infinity;
+  const kept = current.filter(
+    (m) =>
+      timeOf(m) <= start ||
+      timeOf(m) >= timeOf(next) ||
+      page.some((n) => isSame(m, n)),
+  );
   return mergeMessages(
-    current.filter((m) => new Date(m.timestamp) >= start),
-    latest,
+    kept,
+    page.filter((m) => kept.some((n) => isSame(m, n))),
   );
 };
