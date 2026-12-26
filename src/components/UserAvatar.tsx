@@ -49,7 +49,8 @@ const UserAvatar = ({
 
   return (
     <div className={cn("relative shrink-0", className)}>
-      <Avatar className={SIZES[size]}>
+      {/* A new key when the photo changes: Radix keeps the old load state */}
+      <Avatar key={user?.avatar || "none"} className={SIZES[size]}>
         {!isPlaceholder(user?.avatar) && (
           <AvatarImage src={user?.avatar} alt="" className="object-cover" />
         )}
