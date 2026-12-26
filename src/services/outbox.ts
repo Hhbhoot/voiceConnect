@@ -150,6 +150,9 @@ const send = async (message: OutboxMessage): Promise<Message | null> => {
       caption: message.caption,
       audioUrl: message.audioUrl,
       duration: message.duration,
+      gifUrl: message.gifUrl,
+      width: message.width,
+      height: message.height,
       replyTo: message.replyTo?.id,
     },
   });

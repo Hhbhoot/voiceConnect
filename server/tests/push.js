@@ -154,6 +154,32 @@ test("a message comes with the number of unread messages", async () => {
   carolSocket.disconnect();
 });
 
+test("a first reaction notifies the sender once", async () => {
+  const phone = await addDevice(bob);
+  const bobSocket = await connect(bob);
+  const { message } = await bobSocket
+    .timeout(3000)
+    .emitWithAck("send-message", {
+      recipientId: alice.user.id,
+      message: { content: "party!", type: "text" },
+    });
+  bobSocket.disconnect();
+  const react = (method, body) =>
+    request(`/api/messages/${message.id}/reaction`, {
+      method,
+      token: alice.token,
+      body,
+    });
+  await react("PUT", { emoji: "🎉" });
+  const push = await waitForPush(phone);
+  assert.equal(push.title, "alice");
+  assert.equal(push.body, 'Reacted 🎉 to "party!"');
+  await react("DELETE");
+  await react("PUT", { emoji: "👍" });
+  await wait(200);
+  assert.equal(phone.received.length, 1);
+});
+
 test("long messages are shortened without cutting emoji", async () => {
   const phone = await addDevice(bob);
   await sendMessage("😀".repeat(300));

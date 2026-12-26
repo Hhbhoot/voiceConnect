@@ -29,6 +29,18 @@ export interface Quote {
   isDeleted?: boolean; // Or this user cannot see it: there is only the id
 }
 
+// Everyone has at most one reaction to a message
+export interface Reaction {
+  userId: string;
+  emoji: string | null; // null: taken back
+  at: number; // The latest news counts, as it can arrive late
+}
+
+export interface ReactionEvent {
+  messageId: string;
+  reaction: Reaction;
+}
+
 export interface Message {
   id: string;
   senderId: string;
@@ -36,12 +48,16 @@ export interface Message {
   recipientId: string;
   content: string;
   timestamp: string;
-  type: "text" | "image" | "voice" | "system";
+  type: "text" | "image" | "voice" | "gif" | "system";
   imageUrl?: string;
   publicId?: string;
   caption?: string;
   audioUrl?: string;
   duration?: number;
+  gifUrl?: string;
+  width?: number; // GIFs, in pixels
+  height?: number;
+  reactions?: Reaction[];
   status?: MessageStatus;
   isEdited?: boolean;
   editedAt?: string;
@@ -73,20 +89,52 @@ export const fromHistory = (msg: any): Message => ({
   caption: msg.type === "image" ? msg.attachment?.caption : undefined,
   audioUrl: msg.type === "voice" ? msg.attachment?.url : undefined,
   duration: msg.type === "voice" ? msg.attachment?.duration : undefined,
+  gifUrl: msg.type === "gif" ? msg.attachment?.url : undefined,
+  width: msg.type === "gif" ? msg.attachment?.width : undefined,
+  height: msg.type === "gif" ? msg.attachment?.height : undefined,
+  reactions: msg.reactions,
 });
 
 const isSame = (a: Message, b: Message) =>
   a.id === b.id ||
   (!!a.clientId && a.clientId === b.clientId && a.senderId === b.senderId);
 
+const mergeReactions = (
+  known: Reaction[] = [],
+  incoming: Reaction[] = [],
+): Reaction[] => {
+  const latest = new Map(known.map((r) => [r.userId, r]));
+  for (const reaction of incoming) {
+    const current = latest.get(reaction.userId);
+    if (!current || current.at <= reaction.at) {
+      latest.set(reaction.userId, reaction);
+    }
+  }
+  return [...latest.values()];
+};
+
+export const applyReaction = (
+  messages: Message[],
+  { messageId, reaction }: ReactionEvent,
+): Message[] =>
+  messages.map((m) =>
+    m.id === messageId && !m.isDeleted
+      ? { ...m, reactions: mergeReactions(m.reactions, [reaction]) }
+      : m,
+  );
+
 // An answer from the server may be older than a change that was already shown
 const newest = (known: Message, incoming: Message): Message => {
   const isOutdated =
     (known.isDeleted && !incoming.isDeleted) ||
     (!incoming.isDeleted && (known.editedAt ?? "") > (incoming.editedAt ?? ""));
+  const latest = isOutdated ? known : incoming;
   return {
-    ...(isOutdated ? known : incoming),
+    ...latest,
     status: furthest(known.status, incoming.status),
+    reactions: latest.isDeleted
+      ? undefined
+      : mergeReactions(known.reactions, incoming.reactions),
   };
 };
 

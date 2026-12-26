@@ -1,11 +1,15 @@
-import Message, { QUOTED, visibleTo } from "./message.model.js";
+import Message, { QUOTED, canSee, visibleTo } from "./message.model.js";
 import Block from "../block/block.model.js";
 import { deleteChatFile } from "../../service/cloudinary.service.js";
+import { notifyDevices } from "../push/push.service.js";
+import { isEmoji, shorten } from "../shared/text.js";
 import { isValidId } from "../shared/validate.js";
 import { emitMessage, toMessageEvent } from "./message.events.js";
+import { changeReaction } from "./reactions.js";
 
 const EDIT_LIMIT = 15 * 60 * 1000; // Same limit as in the app
 const MAX_LENGTH = 1000;
+const DAY = 24 * 60 * 60;
 const NOT_FOUND = "This message no longer exists";
 
 const handle =
@@ -114,6 +118,7 @@ export const deleteForEveryone = handle(async (req, res, message) => {
         contentForRecipient: 1,
         editedAtForRecipient: 1,
         replyTo: 1,
+        reactions: 1,
       },
     },
     byPartner,
@@ -122,6 +127,72 @@ export const deleteForEveryone = handle(async (req, res, message) => {
     console.error("Error deleting file:", error),
   );
 });
+
+const describe = ({ type, content }) =>
+  ({
+    image: "your photo",
+    voice: "your voice message",
+    gif: "your GIF",
+  })[type] ?? `"${shorten(content, 80)}"`;
+
+// Each of the two has at most one reaction to a message. `emoji` is null to
+// take it back.
+const setReaction = async (req, res, message, emoji) => {
+  const userId = req.user.id;
+  const partner = isOwn(req, message) ? message.recipient : message.sender;
+  const { byUser, byPartner } = await Block.between(userId, partner);
+  if (byUser) {
+    return res.status(403).json({ error: "You blocked this person" });
+  }
+  // Someone who blocked the user does not see it. The user is not told.
+  const isHidden = byPartner || !canSee(message, partner);
+  const previous = message.reactions?.[userId];
+  const reaction = changeReaction(previous, emoji, isHidden);
+  if (!reaction) {
+    return respond(req, res, await message.populate(QUOTED)); // As it was
+  }
+
+  const changed = await Message.findOneAndUpdate(
+    { _id: message._id, isDeleted: false },
+    { $set: { [`reactions.${userId}`]: reaction } },
+    { new: true, timestamps: false },
+  ).populate(QUOTED);
+  if (!changed) return res.status(404).json({ error: NOT_FOUND });
+
+  const io = req.app.get("io");
+  io.to(isHidden ? userId : [userId, partner.toString()]).emit(
+    "message-reaction",
+    { messageId: message.id, reaction: { userId, emoji, at: reaction.at } },
+  );
+  respond(req, res, changed);
+
+  // Only the first time, so that changing it back and forth disturbs nobody
+  if (emoji && !previous && !isHidden && !isOwn(req, message)) {
+    notifyDevices(
+      io,
+      partner.toString(),
+      {
+        type: "chat",
+        title: req.user.username,
+        body: `Reacted ${emoji} to ${describe(changed)}`,
+        tag: `reaction-${userId}`,
+        url: `/chat?user=${userId}`,
+      },
+      { ttl: DAY, topic: `r-${userId}` },
+    );
+  }
+};
+
+export const react = handle((req, res, message) => {
+  const emoji = req.body?.emoji;
+  return isEmoji(emoji)
+    ? setReaction(req, res, message, emoji)
+    : res.status(400).json({ error: "Choose an emoji" });
+});
+
+export const removeReaction = handle((req, res, message) =>
+  setReaction(req, res, message, null),
+);
 
 // Also if it was already done on another device
 const neverHidden = (userId) => ({ hiddenFor: { $ne: userId } });

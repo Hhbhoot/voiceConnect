@@ -16,14 +16,18 @@ import {
 import { useNavigate, useLocation } from "react-router-dom";
 import ChatImage from "@/components/ChatImage";
 import DeleteMessageDialog from "@/components/DeleteMessageDialog";
+import ChatGif from "@/components/ChatGif";
 import EmojiPicker from "@/components/EmojiPicker";
 import EmptyState from "@/components/EmptyState";
+import GifPicker from "@/components/GifPicker";
 import IconButton from "@/components/IconButton";
 import ImageUpload from "@/components/ImageUpload";
 import MessageMenu from "@/components/MessageMenu";
 import MessageQuote from "@/components/MessageQuote";
+import MessageReactions from "@/components/MessageReactions";
 import MessageTicks from "@/components/MessageTicks";
 import UserAvatar from "@/components/UserAvatar";
+import ReactionPicker from "@/components/ReactionPicker";
 import VoiceMessage from "@/components/VoiceMessage";
 import VoiceRecorder from "@/components/VoiceRecorder";
 import {
@@ -50,6 +54,7 @@ import {
   MAX_MESSAGE_LENGTH,
   PAGE_SIZE,
   applyChange,
+  applyReaction,
   applyLatestPage,
   applyReceipt,
   fromHistory,
@@ -59,12 +64,14 @@ import {
   withUnsent,
   type Message,
   type Quote,
+  type ReactionEvent,
   type ReceiptEvent,
 } from "@/lib/messages";
 import { withReceipts } from "@/lib/receipts";
 import { cn, createId } from "@/lib/utils";
 import { authFetch, authService, type User } from "@/services/auth";
 import { blockService } from "@/services/blocks";
+import { hasGifs, type Gif } from "@/services/gifs";
 import { messageService } from "@/services/messages";
 import { outbox } from "@/services/outbox";
 
@@ -138,6 +145,12 @@ const Chat = () => {
   const [partnerProfile, setPartnerProfile] = useState<Partial<User>>({});
   const [showImageUpload, setShowImageUpload] = useState(false);
   const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
+  const [showGifs, setShowGifs] = useState(false);
+  const [reactingTo, setReactingTo] = useState<Message | null>(null);
+  // The user\'s own reactions the server has not confirmed yet, by message
+  const [savingReactions, setSavingReactions] = useState<
+    Record<string, string | null>
+  >({});
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
   const [hasOlder, setHasOlder] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
@@ -273,6 +286,7 @@ const Chat = () => {
       socket.on("chat-history", handleChatHistory);
       socket.on("message-changed", handleChanged);
       socket.on("message-removed", handleRemoved);
+      socket.on("message-reaction", handleReaction);
       socket.on("messages-delivered", handleDelivered);
       socket.on("messages-read", handleRead);
       socket.on("typing", handleTyping);
@@ -294,6 +308,7 @@ const Chat = () => {
         socket.off("chat-history", handleChatHistory);
         socket.off("message-changed", handleChanged);
         socket.off("message-removed", handleRemoved);
+        socket.off("message-reaction", handleReaction);
         socket.off("messages-delivered", handleDelivered);
         socket.off("messages-read", handleRead);
         socket.off("typing", handleTyping);
@@ -480,6 +495,8 @@ const Chat = () => {
     if (blocked) {
       setShowImageUpload(false);
       setShowVoiceRecorder(false);
+      setShowGifs(false);
+      setReactingTo(null);
       setPartnerTyping(false);
     } else if (
       wasBlockedRef.current &&
@@ -559,6 +576,37 @@ const Chat = () => {
 
   const handleRemoved = ({ messageId }: { messageId: string }) =>
     removeMessage(messageId);
+
+  const handleReaction = (event: ReactionEvent) =>
+    setMessages((prev) => applyReaction(prev, event));
+
+  // Shown right away, and corrected if the server refuses it
+  const react = async (message: Message, emoji: string | null) => {
+    if (message.id in savingReactions) return;
+    setSavingReactions((prev) => ({ ...prev, [message.id]: emoji }));
+    try {
+      handleChanged(await messageService.react(message.id, emoji));
+    } catch (error) {
+      toast({
+        title: "Reaction not saved",
+        description: (error as Error).message,
+        variant: "destructive",
+      });
+    } finally {
+      setSavingReactions(({ [message.id]: _, ...others }) => others);
+    }
+  };
+
+  // Those to show, the user's own last
+  const reactionsOf = ({ id, reactions = [] }: Message) => {
+    const ownId = currentUser?.id;
+    const own =
+      id in savingReactions
+        ? savingReactions[id]
+        : reactions.find((r) => r.userId === ownId)?.emoji;
+    const theirs = reactions.find((r) => r.userId !== ownId)?.emoji;
+    return { own, theirs };
+  };
 
   // Back to writing a new message
   const leaveTarget = () => {
@@ -718,6 +766,9 @@ const Chat = () => {
       caption,
     });
 
+  const sendGif = (gif: Gif) =>
+    sendNew({ content: "GIF", type: "gif", ...gif });
+
   const sendVoiceMessage = (recording: Blob, duration: number) => {
     sendNew({
       content: `Voice message (${formatDuration(duration)})`,
@@ -802,6 +853,11 @@ const Chat = () => {
     });
   };
 
+  const focusInput = (event: Event) => {
+    event.preventDefault();
+    (inputRef.current ?? unblockButtonRef.current)?.focus();
+  };
+
   if (!chatUser) return <NoPartner />;
 
   const partner = { ...chatUser, ...partnerProfile };
@@ -831,11 +887,18 @@ const Chat = () => {
       dayOf(next.timestamp) !== dayOf(message.timestamp) ||
       !isSameGroup(message, next);
     const own = isOwn(message);
+    const reactions = reactionsOf(message);
+    const hasPicture =
+      !message.isDeleted &&
+      (message.type === "image" || message.type === "gif");
     const menu = !message.delivery && (
       <MessageMenu
         message={message}
         isOwn={own}
         canWrite={!blocked}
+        ownReaction={reactions.own}
+        onReact={(emoji) => react(message, emoji)}
+        onMoreReactions={() => setReactingTo(message)}
         onReply={() => startReply(message)}
         onEdit={() => startEdit(message)}
         onDelete={() => setDeleting(message)}
@@ -881,12 +944,12 @@ const Chat = () => {
                     : "border bg-card text-card-foreground",
                 // The last bubble of a group points to its sender
                 endsGroup && (own ? "rounded-br-md" : "rounded-bl-md"),
-                message.type === "image" && "p-1",
+                hasPicture && "p-1",
                 message.delivery && "opacity-70",
               )}
             >
               {message.replyTo && (
-                <div className={message.type === "image" ? "pb-1" : "p-1 pb-0"}>
+                <div className={hasPicture ? "pb-1" : "p-1 pb-0"}>
                   <MessageQuote
                     quote={currentQuote(message.replyTo)}
                     title={
@@ -911,6 +974,12 @@ const Chat = () => {
                   imageUrl={message.imageUrl || message.content}
                   caption={message.caption}
                 />
+              ) : message.type === "gif" && message.gifUrl ? (
+                <ChatGif
+                  url={message.gifUrl}
+                  width={message.width}
+                  height={message.height}
+                />
               ) : message.type === "voice" ? (
                 <VoiceMessage
                   audioUrl={message.audioUrl || message.content}
@@ -934,6 +1003,15 @@ const Chat = () => {
               />
             )}
           </div>
+
+          {!message.isDeleted && (
+            <MessageReactions
+              {...reactions}
+              partnerName={partner.username}
+              disabled={blocked}
+              onReact={(emoji) => react(message, emoji)}
+            />
+          )}
 
           {message.delivery === "failed" && (
             <div
@@ -1153,6 +1231,19 @@ const Chat = () => {
                 <ImagePlus />
               </IconButton>
             )}
+            {!isEditing && hasGifs && (
+              <IconButton
+                label="Send a GIF"
+                onClick={() => setShowGifs(true)}
+                className={cn(
+                  "shrink-0 text-xs font-bold text-muted-foreground",
+                  // More room for the text on phones
+                  newMessage && "hidden sm:inline-flex",
+                )}
+              >
+                GIF
+              </IconButton>
+            )}
             <EmojiPicker onEmojiSelect={addEmoji} />
             <Textarea
               ref={inputRef}
@@ -1197,15 +1288,24 @@ const Chat = () => {
         onClose={() => setDeleting(null)}
         onDeletedForEveryone={handleChanged}
         onDeletedForMe={removeMessage}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault(); // The message's menu may be gone
-          (inputRef.current ?? unblockButtonRef.current)?.focus();
-        }}
+        onCloseAutoFocus={focusInput} // The message's menu may be gone
       />
       <ImageUpload
         isOpen={showImageUpload}
         onClose={() => setShowImageUpload(false)}
         onImageSend={sendImage}
+      />
+      <GifPicker
+        isOpen={showGifs}
+        onClose={() => setShowGifs(false)}
+        onSelect={sendGif}
+        onCloseAutoFocus={focusInput}
+      />
+      <ReactionPicker
+        isOpen={!!reactingTo}
+        onClose={() => setReactingTo(null)}
+        onSelect={(emoji) => reactingTo && react(reactingTo, emoji)}
+        onCloseAutoFocus={focusInput}
       />
       <VoiceRecorder
         isOpen={showVoiceRecorder}
