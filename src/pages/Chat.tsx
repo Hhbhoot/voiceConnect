@@ -1,4 +1,5 @@
-import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { flushSync } from "react-dom";
 import {
   ArrowDown,
   ArrowLeft,
@@ -37,7 +38,9 @@ import { useToast } from "@/components/ui/use-toast";
 import { API_CONFIG } from "@/config/env";
 import { useBlocks } from "@/contexts/BlockContext";
 import { useSocket } from "@/contexts/SocketContext";
+import { useOutbox } from "@/hooks/use-outbox";
 import { formatDay, formatDuration, formatTime } from "@/lib/format";
+import type { OutboxMessage } from "@/lib/outbox";
 import {
   MAX_MESSAGE_LENGTH,
   PAGE_SIZE,
@@ -45,6 +48,7 @@ import {
   applyReceipt,
   fromHistory,
   mergeMessages,
+  withUnsent,
   type Message,
   type ReceiptEvent,
 } from "@/lib/messages";
@@ -52,16 +56,11 @@ import { withReceipts } from "@/lib/receipts";
 import { cn, createId } from "@/lib/utils";
 import { authFetch, authService, type User } from "@/services/auth";
 import { blockService } from "@/services/blocks";
-
-// How long to wait for the server before a message counts as not sent
-const SEND_TIMEOUT = 10000;
+import { outbox } from "@/services/outbox";
 
 const REFRESH_PAGE_SIZE = 100; // The most the server sends at once
 
 const fromServer = (msg: any) => withReceipts(fromHistory(msg), msg.id);
-
-// An error whose message can be shown to the user
-class DeliveryError extends Error {}
 
 const dayOf = (timestamp: string) => new Date(timestamp).toDateString();
 
@@ -91,9 +90,19 @@ const Chat = () => {
   const blocked = isBlocked(chatUser?.id);
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const messagesRef = useRef(messages);
-  messagesRef.current = messages;
+  // As the server has them
+  const [savedMessages, setMessages] = useState<Message[]>([]);
+  const messagesRef = useRef(savedMessages);
+  messagesRef.current = savedMessages;
+  const unsentMessages = useOutbox();
+  const messages = useMemo(
+    () =>
+      withUnsent(
+        savedMessages,
+        unsentMessages.filter((m) => m.recipientId === chatUser?.id),
+      ),
+    [savedMessages, unsentMessages, chatUser?.id],
+  );
   const [newMessage, setNewMessage] = useState("");
   const [isTyping, setIsTyping] = useState(false);
   const [partnerTyping, setPartnerTyping] = useState(false);
@@ -116,7 +125,7 @@ const Chat = () => {
   // Scroll handling
   const isNearBottomRef = useRef(true);
   const isLoadingOlderRef = useRef(false); // Scroll events outpace re-renders
-  const lastMessageIdRef = useRef<string>();
+  const lastShownRef = useRef<{ id?: string; savedId?: string }>({});
   const keepDistanceFromBottomRef = useRef<number | null>(null);
   const typingTimeoutRef = useRef<NodeJS.Timeout>();
   const listenersSetupRef = useRef(false);
@@ -143,7 +152,7 @@ const Chat = () => {
     setMessages([]);
     setHasOlder(false);
     setHasUnseen(false);
-    lastMessageIdRef.current = undefined;
+    lastShownRef.current = {};
     isNearBottomRef.current = true;
 
     // Load chat history when component mounts
@@ -282,14 +291,21 @@ const Chat = () => {
       return;
     }
 
+    // The newest saved message may be above some that are not sent yet
     const last = messages[messages.length - 1];
-    if (!last || last.id === lastMessageIdRef.current) return;
-    lastMessageIdRef.current = last.id;
+    const lastSaved = savedMessages[savedMessages.length - 1];
+    const before = lastShownRef.current;
+    lastShownRef.current = { id: last?.id, savedId: lastSaved?.id };
+    const isNew = !!last && last.id !== before.id;
+    if (!isNew && lastSaved?.id === before.savedId) return;
 
     // Do not pull the user away from older messages they are reading
-    if (isNearBottomRef.current || last.delivery === "sending") {
+    if (isNearBottomRef.current || (isNew && last.delivery === "sending")) {
       scrollToBottom();
-    } else if (last.senderId === chatUser?.id) {
+    } else if (
+      lastSaved?.senderId === chatUser?.id &&
+      lastSaved?.id !== before.savedId
+    ) {
       setHasUnseen(true);
     }
   }, [messages, isLoadingHistory]);
@@ -349,7 +365,7 @@ const Chat = () => {
   const refreshOlderTicks = async (oldestLoaded: Message) => {
     const partnerId = chatUserIdRef.current;
     const oldestUnread = messagesRef.current.find(
-      (m) => !m.delivery && m.senderId !== partnerId && m.status !== "read",
+      (m) => m.senderId !== partnerId && m.status !== "read",
     );
     if (!oldestUnread) return;
     try {
@@ -372,7 +388,7 @@ const Chat = () => {
   };
 
   const loadOlderMessages = async () => {
-    const oldest = messages.find((m) => !m.delivery);
+    const [oldest] = messagesRef.current;
     if (isLoadingOlderRef.current || !oldest || !currentUser) return;
 
     const partnerId = chatUser.id;
@@ -475,6 +491,12 @@ const Chat = () => {
     );
   };
 
+  // Confirmed by the server. Shown at once, before it leaves the outbox.
+  useEffect(
+    () => outbox.onSent((m) => flushSync(() => handleNewMessage(m))),
+    [socket, chatUser],
+  );
+
   const handleDelivered = (receipt: ReceiptEvent) =>
     setMessages((prev) => applyReceipt(prev, receipt, "delivered"));
 
@@ -513,95 +535,27 @@ const Chat = () => {
     }
   };
 
-  const updateUnsent = (clientId: string, changes: Partial<Message>) =>
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.delivery && m.clientId === clientId ? { ...m, ...changes } : m,
-      ),
-    );
-
-  const uploadRecording = async (recording: Blob): Promise<string> => {
-    const formData = new FormData();
-    formData.append("audio", recording, "voice-message.webm");
-    const response = await authFetch(`${API_CONFIG.BASE_URL}/upload/audio`, {
-      method: "POST",
-      body: formData,
-    }).catch(() => null);
-    if (!response?.ok) {
-      throw new DeliveryError("The recording could not be uploaded.");
-    }
-    return (await response.json()).audioUrl;
-  };
-
-  // Shows the message right away and keeps it, marked as not sent, if the
-  // server does not confirm it. Also used to retry.
-  const deliver = async (message: Message) => {
-    const clientId = message.clientId!;
-    const recipientId = message.recipientId;
-    setMessages((prev) =>
-      mergeMessages(prev, [
-        { ...message, delivery: "sending", error: undefined },
-      ]),
-    );
-
-    try {
-      let { audioUrl } = message;
-      if (message.upload) {
-        audioUrl = await uploadRecording(message.upload);
-        // Do not upload again if only the next step fails
-        updateUnsent(clientId, { audioUrl, upload: undefined });
-      }
-      if (!socket) throw new Error("No connection");
-
-      const reply = await socket
-        .timeout(SEND_TIMEOUT)
-        .emitWithAck("send-message", {
-          recipientId,
-          message: {
-            clientId,
-            content: message.content,
-            type: message.type,
-            imageUrl: message.imageUrl,
-            publicId: message.publicId,
-            caption: message.caption,
-            audioUrl,
-            duration: message.duration,
-          },
-        });
-      if (!reply.ok) throw new DeliveryError(reply.error);
-      handleNewMessage(reply.message);
-    } catch (error) {
-      console.error("Error sending message:", error);
-      updateUnsent(clientId, {
-        delivery: "failed",
-        error:
-          error instanceof DeliveryError
-            ? error.message
-            : "Check your connection and try again.",
-      });
-    }
-  };
-
+  // Shown right away, and sent as soon as there is a connection
   const sendNew = (
-    message: Pick<Message, "content" | "type"> & Partial<Message>,
+    message: Pick<OutboxMessage, "content" | "type"> & Partial<OutboxMessage>,
   ) => {
     if (!currentUser || !chatUser) return;
     const clientId = createId();
-    deliver({
+    outbox.add({
       id: clientId,
       clientId,
       senderId: currentUser.id,
       senderName: currentUser.username,
       recipientId: chatUser.id,
+      recipient: {
+        id: chatUser.id,
+        username: partner.username,
+        avatar: partner.avatar,
+      },
       timestamp: new Date().toISOString(),
       ...message,
     });
   };
-
-  const discardUnsent = (clientId: string) =>
-    setMessages((prev) =>
-      prev.filter((m) => !(m.delivery && m.clientId === clientId)),
-    );
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     // Enter also confirms a suggestion when typing e.g. Japanese
@@ -613,29 +567,25 @@ const Chat = () => {
   const sendMessage = (e: React.SyntheticEvent) => {
     e.preventDefault();
     const content = newMessage.trim();
-    if (!content || !isConnected) return;
+    if (!content) return;
 
     sendNew({ content, type: "text" });
     setNewMessage("");
     stopTyping();
   };
 
-  const sendImage = (imageUrl: string, publicId: string, caption?: string) => {
+  const sendImage = (photo: File, caption?: string) =>
     sendNew({
       content: caption || "Photo",
       type: "image",
-      imageUrl,
-      publicId,
+      upload: photo,
       caption,
     });
-    setShowImageUpload(false);
-  };
 
   const sendVoiceMessage = (recording: Blob, duration: number) => {
     sendNew({
       content: `Voice message (${formatDuration(duration)})`,
       type: "voice",
-      audioUrl: URL.createObjectURL(recording),
       upload: recording,
       duration,
     });
@@ -728,7 +678,7 @@ const Chat = () => {
     const own = isOwn(message);
 
     return (
-      <li key={message.id}>
+      <li key={message.clientId ?? message.id}>
         {startsDay && (
           <p className="pb-2 pt-6 text-center text-xs font-medium text-muted-foreground">
             {formatDay(message.timestamp)}
@@ -756,7 +706,7 @@ const Chat = () => {
                 // The last bubble of a group points to its sender
                 endsGroup && (own ? "rounded-br-md" : "rounded-bl-md"),
                 message.type === "image" && "p-1",
-                message.delivery === "sending" && "opacity-70",
+                message.delivery && "opacity-70",
               )}
             >
               {message.type === "image" ? (
@@ -776,19 +726,14 @@ const Chat = () => {
                 </p>
               )}
             </div>
-            {own &&
-              (message.delivery ? (
-                <span className="w-4 shrink-0" /> // Room for the ticks
-              ) : (
-                <MessageTicks status={message.status} />
-              ))}
+            {own && (
+              <MessageTicks
+                delivery={message.delivery}
+                status={message.status}
+              />
+            )}
           </div>
 
-          {message.delivery === "sending" && (
-            <p className="mt-1 px-1 text-xs text-muted-foreground">
-              Sending...
-            </p>
-          )}
           {message.delivery === "failed" && (
             <div
               role="alert"
@@ -798,14 +743,20 @@ const Chat = () => {
               <button
                 type="button"
                 className="font-semibold underline underline-offset-2"
-                onClick={() => deliver(message)}
+                onClick={() => {
+                  outbox.retry(message.clientId!);
+                  inputRef.current?.focus(); // This button is gone
+                }}
               >
                 Retry
               </button>
               <button
                 type="button"
                 className="font-semibold underline underline-offset-2"
-                onClick={() => discardUnsent(message.clientId!)}
+                onClick={() => {
+                  outbox.remove(message.clientId!);
+                  inputRef.current?.focus();
+                }}
               >
                 Delete
               </button>
@@ -901,7 +852,7 @@ const Chat = () => {
           onScroll={handleScroll}
           className="h-full overflow-y-auto px-4 pb-4 [overflow-anchor:none]"
         >
-          {isLoadingHistory ? (
+          {isLoadingHistory && messages.length === 0 ? (
             <p
               role="status"
               className="py-16 text-center text-sm text-muted-foreground"
@@ -969,7 +920,6 @@ const Chat = () => {
             <IconButton
               label="Send a photo"
               onClick={() => setShowImageUpload(true)}
-              disabled={!isConnected}
               className="shrink-0 text-muted-foreground"
             >
               <ImagePlus />
@@ -991,7 +941,6 @@ const Chat = () => {
                 type="submit"
                 size="icon"
                 aria-label="Send"
-                disabled={!isConnected}
                 className="ml-1 shrink-0"
               >
                 <SendHorizontal />
@@ -1000,7 +949,6 @@ const Chat = () => {
               <IconButton
                 label="Record a voice message"
                 onClick={() => setShowVoiceRecorder(true)}
-                disabled={!isConnected}
                 className="ml-1 shrink-0 text-muted-foreground"
               >
                 <Mic />

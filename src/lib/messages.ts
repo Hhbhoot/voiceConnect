@@ -39,7 +39,6 @@ export interface Message {
   // Only on messages the server has not confirmed yet
   delivery?: "sending" | "failed";
   error?: string;
-  upload?: Blob; // Recording that still has to be uploaded
 }
 
 // Converts a message from the history API to the format used by the chat
@@ -63,8 +62,7 @@ const isSame = (a: Message, b: Message) =>
   a.id === b.id ||
   (!!a.clientId && a.clientId === b.clientId && a.senderId === b.senderId);
 
-// Adds messages, replacing the ones already shown (such as a message that was
-// still being sent). Unconfirmed messages stay at the end.
+// Adds messages, replacing the ones already shown
 export const mergeMessages = (
   current: Message[],
   incoming: Message[],
@@ -75,10 +73,18 @@ export const mergeMessages = (
     return known ? { ...m, status: furthest(known.status, m.status) } : m;
   });
   return [...kept, ...updated].sort(
-    (a, b) =>
-      Number(!!a.delivery) - Number(!!b.delivery) ||
-      new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
   );
+};
+
+// Adds the user's own messages that wait to be sent, except those the server
+// already has: its answer may have been lost
+export const withUnsent = (
+  messages: Message[],
+  unsent: Message[],
+): Message[] => {
+  const waiting = unsent.filter((m) => !messages.some((n) => isSame(m, n)));
+  return waiting.length > 0 ? [...messages, ...waiting] : messages;
 };
 
 export const applyReceipt = (
@@ -92,17 +98,19 @@ export const applyReceipt = (
       : m,
   );
 
-// Applies the newest page of the conversation, e.g. after reconnecting. If so
-// much was missed that the page does not connect to what is shown, older
-// messages are dropped rather than leaving an invisible gap.
+// Applies the newest page of the conversation, e.g. after reconnecting. If its
+// oldest message is not shown yet, there may be more that were missed before
+// it: older ones are dropped rather than leaving an invisible gap.
 export const applyLatestPage = (
   current: Message[],
   latest: Message[],
 ): Message[] => {
-  const connects = current.some((m) => latest.some((n) => isSame(m, n)));
-  const hasGap = latest.length >= PAGE_SIZE && !connects;
+  const [oldest] = latest;
+  const hasGap =
+    latest.length >= PAGE_SIZE && !current.some((m) => isSame(m, oldest));
+  const start = hasGap ? new Date(oldest.timestamp) : new Date(0);
   return mergeMessages(
-    hasGap ? current.filter((m) => m.delivery) : current,
+    current.filter((m) => new Date(m.timestamp) >= start),
     latest,
   );
 };

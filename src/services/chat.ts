@@ -1,5 +1,5 @@
 import { API_CONFIG } from "@/config/env";
-import type { MessageStatus } from "@/lib/messages";
+import type { Message, MessageStatus } from "@/lib/messages";
 import { authFetch, authService, type User } from "./auth";
 
 export interface Conversation {
@@ -8,6 +8,7 @@ export interface Conversation {
   lastMessage: {
     _id: string;
     status?: MessageStatus;
+    delivery?: Message["delivery"]; // Only while it is not sent yet
     content: string;
     createdAt: string;
     sender: string; // User id

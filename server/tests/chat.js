@@ -54,6 +54,22 @@ test("the sender is told that a message was saved", async () => {
   assert.equal(messages[0].id, reply.message.id);
 });
 
+test("a message is never saved under someone else's name", async () => {
+  const message = { content: "from bob", type: "text", clientId: "other" };
+  const reply = await send(aliceSocket, carol, {
+    ...message,
+    senderId: bob.user.id,
+  });
+  assert.equal(reply.ok, false);
+  assert.equal((await history(alice, carol)).messages.length, 0);
+  const own = await send(aliceSocket, bob, {
+    ...message,
+    senderId: alice.user.id,
+  });
+  assert.equal(own.ok, true);
+  await wait(200); // Bob's event must not end up in the next test
+});
+
 test("retrying does not send the message twice", async () => {
   bobSocket.received.length = 0;
   const message = { content: "once", type: "text", clientId: "retry" };

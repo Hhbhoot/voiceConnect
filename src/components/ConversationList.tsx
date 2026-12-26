@@ -6,6 +6,7 @@ import {
   RotateCw,
   SquarePen,
 } from "lucide-react";
+import { flushSync } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import EmptyState from "@/components/EmptyState";
 import IconButton from "@/components/IconButton";
@@ -18,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { useBlocks } from "@/contexts/BlockContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { useLoadConversations } from "@/hooks/use-load-conversations";
+import { useOutbox } from "@/hooks/use-outbox";
 import { formatShort } from "@/lib/format";
 import {
   furthest,
@@ -25,17 +27,19 @@ import {
   type MessageStatus,
   type ReceiptEvent,
 } from "@/lib/messages";
+import type { OutboxMessage } from "@/lib/outbox";
 import { withReceipts } from "@/lib/receipts";
 import { cn } from "@/lib/utils";
 import { authService } from "@/services/auth";
 import type { Conversation } from "@/services/chat";
+import { outbox } from "@/services/outbox";
 
 const Preview = ({ conversation }: { conversation: Conversation }) => {
-  const { type, content, sender, status } = conversation.lastMessage;
+  const { type, content, sender, status, delivery } = conversation.lastMessage;
   const isOwn = sender === authService.getCurrentUser()?.id;
   return (
     <span className="flex min-w-0 items-center gap-1">
-      {isOwn && <MessageTicks status={status} />}
+      {isOwn && <MessageTicks status={status} delivery={delivery} />}
       {isOwn && <span className="shrink-0">You:</span>}
       {type === "image" && <ImageIcon className="h-3.5 w-3.5 shrink-0" />}
       {type === "voice" && <Mic className="h-3.5 w-3.5 shrink-0" />}
@@ -48,6 +52,54 @@ const Preview = ({ conversation }: { conversation: Conversation }) => {
       </span>
     </span>
   );
+};
+
+const timeOf = (conversation: Conversation) =>
+  new Date(conversation.lastMessage.createdAt).getTime();
+
+// Messages that are not sent yet come last in a chat, so they are its latest
+// message here too. One that failed goes before those that wait, as
+// it needs the user, but does not hide newer messages of the other person.
+const withUnsent = (
+  conversations: Conversation[],
+  unsent: OutboxMessage[],
+): Conversation[] => {
+  if (unsent.length === 0) return conversations;
+  const result = new Map(conversations.map((c) => [c._id, c]));
+  for (const message of unsent) {
+    const { recipient } = message;
+    const current = result.get(recipient.id);
+    if (
+      current?.lastMessage.delivery === "failed" &&
+      message.delivery !== "failed"
+    ) {
+      continue;
+    }
+    const hasNews =
+      message.delivery === "failed" &&
+      current &&
+      !current.lastMessage.delivery &&
+      timeOf(current) > new Date(message.timestamp).getTime();
+    if (hasNews) continue;
+    result.set(recipient.id, {
+      _id: recipient.id,
+      user: current?.user ?? {
+        ...recipient,
+        _id: recipient.id,
+        isOnline: false,
+      },
+      unreadCount: current?.unreadCount ?? 0,
+      lastMessage: {
+        _id: message.id,
+        delivery: message.delivery,
+        content: message.content,
+        createdAt: message.timestamp,
+        sender: message.senderId,
+        type: message.type,
+      },
+    });
+  }
+  return [...result.values()].sort((a, b) => timeOf(b) - timeOf(a));
 };
 
 interface ConversationListProps {
@@ -64,6 +116,7 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
     "loading",
   );
   const [searchQuery, setSearchQuery] = useState("");
+  const unsent = useOutbox();
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
 
@@ -112,6 +165,16 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
         updated,
         ...prev.filter((c) => c._id !== partnerId),
       ]);
+    };
+
+    // There is no "message" event if the server already had it
+    const handleSent = (message: Message) => {
+      const last = conversationsRef.current.find(
+        (c) => c._id === message.recipientId,
+      )?.lastMessage;
+      const isNewer =
+        !last || new Date(message.timestamp) > new Date(last.createdAt);
+      if (isNewer) flushSync(() => handleMessage(message));
     };
 
     const setLastStatus = (receipt: ReceiptEvent, status: MessageStatus) =>
@@ -176,6 +239,7 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
         ),
       );
 
+    const stopListening = outbox.onSent(handleSent);
     socket.on("message", handleMessage);
     socket.on("messages-delivered", handleDelivered);
     socket.on("messages-read", handleRead);
@@ -184,6 +248,7 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
     socket.on("user-offline", handleOffline);
     socket.on("blocks-changed", load);
     return () => {
+      stopListening();
       socket.off("message", handleMessage);
       socket.off("messages-delivered", handleDelivered);
       socket.off("messages-read", handleRead);
@@ -195,7 +260,7 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
   }, [socket]);
 
   const query = searchQuery.trim().toLowerCase();
-  const matches = conversations.filter((c) =>
+  const matches = withUnsent(conversations, unsent).filter((c) =>
     c.user.username.toLowerCase().includes(query),
   );
 
