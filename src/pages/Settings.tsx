@@ -23,6 +23,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { useBlocks } from "@/contexts/BlockContext";
 import { authService } from "@/services/auth";
 import { notificationService } from "@/services/notifications";
+import { profileService } from "@/services/profile";
 import { disablePush, enablePush } from "@/services/push";
 import {
   getSettings,
@@ -166,6 +167,53 @@ const BlockedPeople = () => {
   );
 };
 
+// Saved in the account, unlike the settings of this device
+const ReadReceipts = () => {
+  const [enabled, setEnabled] = useState<boolean>(); // Unknown until loaded
+  const [isSaving, setIsSaving] = useState(false);
+  const { toast } = useToast();
+
+  useEffect(() => {
+    profileService
+      .get()
+      .then(({ readReceipts }) => setEnabled(readReceipts))
+      .catch((error) => console.error("Read receipts error:", error));
+  }, []);
+
+  const save = async (readReceipts: boolean) => {
+    setEnabled(readReceipts);
+    setIsSaving(true);
+    try {
+      await profileService.update({ readReceipts });
+    } catch (error) {
+      console.error("Read receipts error:", error);
+      setEnabled(!readReceipts);
+      toast({
+        title: "Read receipts were not changed",
+        description: "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <Row
+      id="read-receipts"
+      label="Read receipts"
+      description="Others see when you read their messages. If you turn this off, you won't see when they read yours either."
+    >
+      <Switch
+        id="read-receipts"
+        checked={enabled ?? false}
+        disabled={enabled === undefined || isSaving}
+        onCheckedChange={save}
+      />
+    </Row>
+  );
+};
+
 // iPhones and iPads only allow notifications for apps on the home screen
 const needsInstall =
   !("Notification" in window) &&
@@ -280,6 +328,7 @@ const Settings = () => {
           </Section>
 
           <Section title="Privacy">
+            <ReadReceipts />
             <Row
               label="Call history"
               description="Clears your own list. The people you called keep theirs."

@@ -1,10 +1,13 @@
 import Message from "./message.model.js";
+import User from "../user/user.model.js";
 import Block from "../block/block.model.js";
 
 // Records how far messages got (delivered, read) and tells their sender.
 //
-// `status` is what the sender sees. What the recipient does while the sender has
-// blocked them is kept in `hiddenStatus`, and stays hidden after unblocking.
+// `status` is what the sender sees. What the sender must not learn is kept in
+// `hiddenStatus` instead: anything the recipient does while the sender has
+// blocked them, and reads while one of the two has read receipts turned off.
+// Hidden progress stays hidden, also after unblocking or turning them on.
 
 // Without this, the sender could see in `updatedAt` that something was hidden
 const HIDDEN = { timestamps: false };
@@ -67,6 +70,13 @@ export const recordDelivered = async (io, userId, senderId) => {
   }
 };
 
+// Turning read receipts off works both ways
+const shareReceipts = async (...userIds) =>
+  !(await User.exists({
+    _id: { $in: userIds },
+    "preferences.readReceipts": false,
+  }));
+
 // The user read the messages of `senderId`. Not recorded for someone they
 // blocked.
 export const recordRead = async (io, userId, senderId) => {
@@ -81,7 +91,7 @@ export const recordRead = async (io, userId, senderId) => {
     hiddenStatus: { $ne: "read" },
     hiddenFor: { $ne: userId },
   };
-  const isVisible = !byPartner;
+  const isVisible = !byPartner && (await shareReceipts(userId, senderId));
   if (isVisible) {
     const ids = await update(
       { ...unread, hiddenStatus: { $exists: false } },

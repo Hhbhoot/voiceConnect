@@ -80,6 +80,11 @@ const userSchema = new mongoose.Schema(
         type: Boolean,
         default: true,
       },
+      // Off: neither this person nor the people they write with see reads
+      readReceipts: {
+        type: Boolean,
+        default: true,
+      },
       micVolume: {
         type: Number,
         default: 80,

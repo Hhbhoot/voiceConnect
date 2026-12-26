@@ -55,6 +55,13 @@ const unread = async (account) =>
   (await getJson(`/api/conversations/${account.user.id}`, account))[0]
     .unreadCount;
 
+const setReceipts = (account, readReceipts) =>
+  request("/api/users/me", {
+    method: "PATCH",
+    token: account.token,
+    body: { readReceipts },
+  });
+
 const received = (socket, sender) =>
   socket.emit("message-received", { senderId: sender.user.id });
 const read = (socket, sender) =>
@@ -149,6 +156,45 @@ test("nobody can confirm messages of others", async () => {
   assert.equal((await seenBy(alice, bob, message)).status, "sent");
 });
 
+for (const who of ["reader", "sender"]) {
+  test(`reads stay hidden while the ${who} has read receipts off`, async () => {
+    const [alice, bob] = await people();
+    const aliceSocket = await connect(alice);
+    const [bobSocket, bobSecond] = [await connect(bob), await connect(bob)];
+    const account = who === "reader" ? bob : alice;
+    assert.equal((await setReceipts(account, false)).status, 200);
+
+    const hidden = await send(aliceSocket, bob, "hidden");
+    received(bobSocket, alice);
+    await waitForEvent(aliceSocket, "messages-delivered");
+    const before = await seenBy(alice, bob, hidden);
+    read(bobSocket, alice);
+    await waitForEvent(bobSecond, "messages-read");
+
+    // Bob has no unread messages. For Alice nothing at all has changed.
+    assert.equal(await unread(bob), 0);
+    assert.equal(before.status, "delivered");
+    assert.deepEqual(await seenBy(alice, bob, hidden), before);
+    assert.deepEqual(events(aliceSocket, "messages-read"), []);
+    assert.equal(
+      JSON.stringify([
+        aliceSocket.received,
+        bobSocket.received,
+        await seenBy(bob, alice, hidden),
+      ]).includes("hiddenStatus"),
+      false,
+    );
+
+    // Turned on again: only for messages read from now on
+    await setReceipts(account, true);
+    const visible = await send(aliceSocket, bob, "visible");
+    read(bobSocket, alice);
+    const { messageIds } = await waitForEvent(aliceSocket, "messages-read");
+    assert.deepEqual(messageIds, [visible.id]);
+    assert.deepEqual(await seenBy(alice, bob, hidden), before);
+  });
+}
+
 test("a blocked person's app does not reveal anything", async () => {
   const [alice, bob] = await people();
   const aliceSocket = await connect(alice);
@@ -190,4 +236,20 @@ test("someone who blocked the sender confirms nothing", async () => {
   assert.equal((await seenBy(alice, bob, message)).status, "sent");
   assert.equal((await seenBy(alice, bob, during)).status, "sent");
   assert.deepEqual(events(aliceSocket, "messages-delivered"), []);
+});
+
+test("the switch is saved, private and checked", async () => {
+  const [alice, bob] = await people();
+  const bobSocket = await connect(bob);
+  const me = () => getJson("/api/users/me", alice);
+  assert.equal((await me()).readReceipts, true);
+  assert.equal((await setReceipts(alice, "no")).status, 400);
+  await setReceipts(alice, false);
+  assert.equal((await me()).readReceipts, false);
+  assert.equal((await me()).username, alice.user.username);
+
+  await wait(150);
+  assert.deepEqual(events(bobSocket, "user-updated"), []);
+  const users = await getJson("/api/users", bob);
+  assert.equal(JSON.stringify(users).includes("readReceipts"), false);
 });
