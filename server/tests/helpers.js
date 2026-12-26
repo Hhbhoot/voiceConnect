@@ -73,6 +73,8 @@ export const waitForEvent = async (socket, name) => {
 
 export const getDatabaseUrl = () => mongo.getUri("voiceconnect-test");
 
+export const getBaseUrl = () => base;
+
 export const startServer = async (env = {}) => {
   mongo = await MongoMemoryServer.create();
   const port = await freePort();

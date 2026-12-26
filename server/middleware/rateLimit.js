@@ -52,3 +52,12 @@ export const resetPasswordLimiter = createLimiter({
   limit: 20,
   message: { error: "Too many attempts. Please try again later." },
 });
+
+// Guessing the current password of a signed-in account
+export const changePasswordLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: 10,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => req.user.id,
+  message: { error: "Too many attempts. Please try again later." },
+});

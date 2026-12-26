@@ -58,3 +58,29 @@ export const uploadAudio = multer({
     fileSize: 10 * 1024 * 1024, // 10MB limit for audio
   },
 });
+
+// Profile photos: the app sends a square JPEG, but other common formats are
+// accepted too. No SVG: it can contain scripts.
+const avatarUploader = multer({
+  storage,
+  fileFilter: (req, file, cb) => {
+    const allowed = ["image/jpeg", "image/png", "image/webp"];
+    cb(null, allowed.includes(file.mimetype));
+  },
+  limits: { fileSize: 5 * 1024 * 1024 },
+}).single("avatar");
+
+// Answers with a message the app can show, instead of a server error page
+export const uploadAvatarFile = (req, res, next) =>
+  avatarUploader(req, res, (error) => {
+    if (error?.code === "LIMIT_FILE_SIZE") {
+      return res.status(400).json({ error: "The photo must be under 5 MB" });
+    }
+    if (error) {
+      return res.status(400).json({ error: "The photo could not be read" });
+    }
+    if (!req.file) {
+      return res.status(400).json({ error: "Choose a JPG, PNG or WebP photo" });
+    }
+    next();
+  });

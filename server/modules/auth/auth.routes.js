@@ -1,7 +1,10 @@
 import express from "express";
 import * as authController from "./auth.controller.js";
 import * as passwordResetController from "./passwordReset.controller.js";
+import { changePassword } from "./changePassword.controller.js";
+import { verifyToken } from "../../middleware/auth.js";
 import {
+  changePasswordLimiter,
   forgotPasswordLimiter,
   loginAccountLimiter,
   loginIpLimiter,
@@ -27,6 +30,13 @@ router.post(
   "/reset-password",
   resetPasswordLimiter,
   passwordResetController.resetPassword,
+);
+
+router.post(
+  "/change-password",
+  verifyToken,
+  changePasswordLimiter,
+  changePassword,
 );
 
 export default router;
