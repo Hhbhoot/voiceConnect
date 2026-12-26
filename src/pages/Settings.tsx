@@ -169,20 +169,33 @@ const BlockedPeople = () => {
 
 // Saved in the account, unlike the settings of this device
 const ReadReceipts = () => {
-  const [enabled, setEnabled] = useState<boolean>(); // Unknown until loaded
-  const [isSaving, setIsSaving] = useState(false);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(
+    "loading",
+  );
+  const [enabled, setEnabled] = useState<boolean>();
+  const isSavingRef = useRef(false);
   const { toast } = useToast();
 
+  const load = async () => {
+    setStatus("loading");
+    try {
+      setEnabled((await profileService.get()).readReceipts);
+      setStatus("ready");
+    } catch (error) {
+      console.error("Read receipts error:", error);
+      setStatus("error");
+    }
+  };
+
   useEffect(() => {
-    profileService
-      .get()
-      .then(({ readReceipts }) => setEnabled(readReceipts))
-      .catch((error) => console.error("Read receipts error:", error));
+    load();
   }, []);
 
+  // The switch stays enabled while saving, to keep the keyboard focus on it
   const save = async (readReceipts: boolean) => {
+    if (isSavingRef.current) return;
+    isSavingRef.current = true;
     setEnabled(readReceipts);
-    setIsSaving(true);
     try {
       await profileService.update({ readReceipts });
     } catch (error) {
@@ -194,22 +207,36 @@ const ReadReceipts = () => {
         variant: "destructive",
       });
     } finally {
-      setIsSaving(false);
+      isSavingRef.current = false;
     }
   };
+
+  // The server is older than this app
+  if (status === "ready" && enabled === undefined) return null;
 
   return (
     <Row
       id="read-receipts"
       label="Read receipts"
-      description="Others see when you read their messages. If you turn this off, you won't see when they read yours either."
+      description={
+        status === "error"
+          ? "This setting could not be loaded."
+          : "Others see when you read their messages. If you turn this off, you won't see when they read yours either."
+      }
     >
-      <Switch
-        id="read-receipts"
-        checked={enabled ?? false}
-        disabled={enabled === undefined || isSaving}
-        onCheckedChange={save}
-      />
+      {status === "loading" && (
+        <span role="status" className="text-sm text-muted-foreground">
+          Loading...
+        </span>
+      )}
+      {status === "error" && (
+        <Button variant="outline" size="sm" onClick={load}>
+          Try again
+        </Button>
+      )}
+      {status === "ready" && (
+        <Switch id="read-receipts" checked={enabled} onCheckedChange={save} />
+      )}
     </Row>
   );
 };
