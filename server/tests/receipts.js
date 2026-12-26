@@ -286,6 +286,45 @@ test("a hidden read counts without a confirmation before it", async () => {
   assert.equal((await seenBy(alice, bob, message)).status, "delivered");
 });
 
+test("the recipient cannot tell a block or the switch from their data", async () => {
+  // The complete data of a reader, with ids and times left out
+  const readerData = async (prepare) => {
+    const [alice, bob] = await people();
+    const aliceSocket = await connect(alice);
+    const message = await send(aliceSocket, bob, "hello");
+    await prepare(alice, bob);
+    const bobSocket = await connect(bob);
+    received(bobSocket, alice);
+    read(bobSocket, alice);
+    await waitForEvent(bobSocket, "messages-read");
+    bobSocket.emit("join-chat", { chatPartnerId: alice.user.id });
+    const [joined] = await waitForEvent(bobSocket, "chat-history");
+    const [chat] = await getJson(`/api/conversations/${bob.user.id}`, bob);
+    return [joined, await seenBy(bob, alice, message), chat.lastMessage].map(
+      (data) => Object.keys(data).sort(),
+    );
+  };
+  const normal = await readerData(() => {});
+  for (const fields of normal) {
+    for (const field of ["status", "readAt", "deliveredAt", "updatedAt"]) {
+      assert.equal(fields.includes(field), false, field);
+    }
+  }
+  assert.deepEqual(
+    await readerData((alice) => setReceipts(alice, false)),
+    normal,
+  );
+  assert.deepEqual(
+    await readerData((alice, bob) =>
+      request(`/api/blocks/${bob.user.id}`, {
+        method: "PUT",
+        token: alice.token,
+      }),
+    ),
+    normal,
+  );
+});
+
 test("a message arriving during a read is not lost from the unread count", async () => {
   const [alice, bob] = await people();
   const aliceSocket = await connect(alice);

@@ -102,7 +102,10 @@ export default (io, socket) => {
         chatPartnerId,
         { limit: 50 },
       );
-      socket.emit("chat-history", existingMessages.reverse());
+      socket.emit(
+        "chat-history",
+        existingMessages.reverse().map((m) => m.toJSONFor(userId)),
+      );
     } catch (error) {
       console.error("Join chat error:", error);
     }

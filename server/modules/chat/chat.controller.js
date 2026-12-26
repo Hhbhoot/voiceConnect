@@ -35,7 +35,7 @@ export const getMessages = async (req, res) => {
     });
 
     // Reverse to get chronological order
-    res.json(messages.reverse());
+    res.json(messages.reverse().map((m) => m.toJSONFor(userId)));
   } catch (error) {
     console.error("Get chat messages error:", error);
     res.status(500).json({ error: "Failed to fetch messages" });

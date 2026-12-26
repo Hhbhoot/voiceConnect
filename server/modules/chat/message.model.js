@@ -126,20 +126,20 @@ messageSchema.methods.toJSON = function () {
   return messageObject;
 };
 
-messageSchema.methods.markAsRead = async function () {
-  if (this.status !== "read") {
-    this.status = "read";
-    this.readAt = new Date();
-    await this.save();
-  }
+// Only the sender may see how far a message got. The recipient could tell from
+// it that the sender blocked them or turned off read receipts.
+const removeProgress = (message) => {
+  delete message.status;
+  delete message.deliveredAt;
+  delete message.readAt;
+  delete message.updatedAt;
+  return message;
 };
 
-messageSchema.methods.markAsDelivered = async function () {
-  if (this.status === "sent") {
-    this.status = "delivered";
-    this.deliveredAt = new Date();
-    await this.save();
-  }
+messageSchema.methods.toJSONFor = function (userId) {
+  const sender = this.sender?._id ?? this.sender;
+  const message = this.toJSON();
+  return sender?.toString() === userId ? message : removeProgress(message);
 };
 
 messageSchema.methods.softDelete = async function () {
@@ -265,6 +265,9 @@ messageSchema.statics.getRecentConversations = async function (
     },
   ]);
 
+  for (const { lastMessage } of conversations) {
+    if (lastMessage.sender.toString() !== userId) removeProgress(lastMessage);
+  }
   return conversations;
 };
 
