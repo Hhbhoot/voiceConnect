@@ -88,19 +88,21 @@ const History = () => {
 
   const load = async () => {
     if (!ownId) return;
-    setStatus("loading");
+    // Keep showing calls that were loaded before
+    setStatus((prev) => (prev === "ready" ? prev : "loading"));
     try {
       setCalls(await authService.getCallHistory(ownId));
       setStatus("ready");
     } catch (error) {
       console.error("Error loading call history:", error);
-      setStatus("error");
+      setStatus((prev) => (prev === "ready" ? prev : "error"));
     }
   };
 
+  // Also after reconnecting, as calls may have been missed
   useEffect(() => {
     load();
-  }, []);
+  }, [isConnected]);
 
   const callBack = (user: Participant, isVideoCall: boolean) =>
     navigate("/call", {
