@@ -1,4 +1,5 @@
 import { API_CONFIG } from "@/config/env";
+import { setUnreadBadge } from "./badge";
 
 const API_URL = API_CONFIG.BASE_URL;
 
@@ -82,6 +83,7 @@ class AuthService {
   }
 
   logout() {
+    setUnreadBadge(0);
     localStorage.removeItem("user");
     localStorage.removeItem("token");
   }

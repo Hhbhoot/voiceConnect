@@ -7,6 +7,7 @@ import { useLoadConversations } from "@/hooks/use-load-conversations";
 import type { Message, ReceiptEvent } from "@/lib/messages";
 import { rememberReceipt } from "@/lib/receipts";
 import { authService } from "@/services/auth";
+import { setUnreadBadge } from "@/services/badge";
 import { notificationService } from "@/services/notifications";
 import { outbox } from "@/services/outbox";
 
@@ -44,6 +45,7 @@ export const ChatNotificationProvider: React.FC<{
   const navigate = useNavigate();
   // Unread messages per person
   const [unread, setUnread] = useState<Record<string, number>>({});
+  const [isLoaded, setIsLoaded] = useState(false);
 
   const openChatUserId =
     location.pathname === "/chat" ? location.state?.chatUser?.id : undefined;
@@ -65,13 +67,21 @@ export const ChatNotificationProvider: React.FC<{
 
   const loadUnread = () => {
     loadConversations()
-      .then((conversations) =>
+      .then((conversations) => {
         setUnread(
           Object.fromEntries(conversations.map((c) => [c._id, c.unreadCount])),
-        ),
-      )
+        );
+        setIsLoaded(true);
+      })
       .catch((error) => console.error("Error loading unread count:", error));
   };
+
+  // Signed out: the next person starts at 0
+  useEffect(() => {
+    if (socket) return;
+    setUnread({});
+    setIsLoaded(false);
+  }, [socket]);
 
   // Also after reconnecting, as messages may have been missed
   useEffect(() => {
@@ -195,6 +205,11 @@ export const ChatNotificationProvider: React.FC<{
   }, [openChatUserId]);
 
   const unreadCount = Object.values(unread).reduce((sum, n) => sum + n, 0);
+
+  // Until the count is known, the icon keeps the number it has
+  useEffect(() => {
+    if (isLoaded && authService.isAuthenticated()) setUnreadBadge(unreadCount);
+  }, [isLoaded, unread]); // Every load is new, also after signing in again
 
   return (
     <ChatNotificationContext.Provider value={{ unreadCount }}>

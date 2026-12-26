@@ -162,6 +162,16 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
+// The number on the app's icon, where the device supports it
+const showUnread = async (count) => {
+  if (!Number.isInteger(count) || !("setAppBadge" in navigator)) return;
+  try {
+    await navigator.setAppBadge(count);
+  } catch {
+    // Not installed, or not allowed
+  }
+};
+
 // Sent by the server, see server/modules/push/push.service.js
 self.addEventListener("push", (event) => {
   let message = {};
@@ -172,6 +182,7 @@ self.addEventListener("push", (event) => {
   }
 
   const isCall = message.type === "call";
+  event.waitUntil(showUnread(message.unreadCount));
   event.waitUntil(
     self.registration.showNotification(message.title || "VoiceConnect", {
       body: message.body || "You have a new notification",
