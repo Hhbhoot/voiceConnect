@@ -132,6 +132,7 @@ const describe = ({ type, content }) =>
   ({
     image: "your photo",
     voice: "your voice message",
+    gif: "your GIF",
   })[type] ?? `"${shorten(content, 80)}"`;
 
 // Each of the two has at most one reaction to a message. `emoji` is null to

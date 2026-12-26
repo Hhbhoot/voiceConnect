@@ -1,4 +1,5 @@
 // Run with: npm test
+// Reactions to messages, and GIFs
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -183,4 +184,41 @@ test("reactions of a blocked person stay unseen, and they cannot tell", async ()
   assert.deepEqual(await seen(bob, alice, id), { alice: "👍" });
   assert.equal(await react(alice, id, "🖕"), 200);
   assert.deepEqual(await seen(bob, alice, id), { alice: "🖕" });
+});
+
+test("a GIF arrives with its size", async () => {
+  const gif = {
+    type: "gif",
+    content: "GIF",
+    gifUrl: "https://static.klipy.com/ii/abc/14/af/x.webp",
+    width: 498,
+    height: 280,
+  };
+  const { id } = await send(alice, bob, gif);
+  const [event] = events(sockets.bobby, "message");
+  assert.equal(event.gifUrl, gif.gifUrl);
+  assert.equal(event.width, 498);
+  const { attachment } = await find(bob, alice, id);
+  assert.equal(attachment.url, gif.gifUrl);
+  assert.equal(attachment.height, 280);
+});
+
+test("only GIFs of the GIF service are accepted", async () => {
+  for (const gifUrl of [
+    undefined,
+    "nonsense",
+    "javascript:alert(1)",
+    "http://static.klipy.com/x.webp",
+    "https://example.com/x.webp",
+    "https://static.klipy.com.example.com/x.webp",
+    "https://example.com/static.klipy.com/x.webp",
+    "https://static.klipy.com@example.com/x.webp",
+    { $ne: 1 },
+  ]) {
+    const message = { type: "gif", content: "GIF", gifUrl };
+    const reply = await emitMessage(alice, bob, message);
+    assert.equal(reply.ok, false, JSON.stringify(gifUrl));
+    assert.ok(!reply.retry);
+  }
+  assert.equal(events(sockets.bobby, "message").length, 0);
 });

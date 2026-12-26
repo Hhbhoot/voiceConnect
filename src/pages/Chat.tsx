@@ -16,8 +16,10 @@ import {
 import { useNavigate, useLocation } from "react-router-dom";
 import ChatImage from "@/components/ChatImage";
 import DeleteMessageDialog from "@/components/DeleteMessageDialog";
+import ChatGif from "@/components/ChatGif";
 import EmojiPicker from "@/components/EmojiPicker";
 import EmptyState from "@/components/EmptyState";
+import GifPicker from "@/components/GifPicker";
 import IconButton from "@/components/IconButton";
 import ImageUpload from "@/components/ImageUpload";
 import MessageMenu from "@/components/MessageMenu";
@@ -69,6 +71,7 @@ import { withReceipts } from "@/lib/receipts";
 import { cn, createId } from "@/lib/utils";
 import { authFetch, authService, type User } from "@/services/auth";
 import { blockService } from "@/services/blocks";
+import { hasGifs, type Gif } from "@/services/gifs";
 import { messageService } from "@/services/messages";
 import { outbox } from "@/services/outbox";
 
@@ -142,6 +145,7 @@ const Chat = () => {
   const [partnerProfile, setPartnerProfile] = useState<Partial<User>>({});
   const [showImageUpload, setShowImageUpload] = useState(false);
   const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
+  const [showGifs, setShowGifs] = useState(false);
   const [reactingTo, setReactingTo] = useState<Message | null>(null);
   // The user\'s own reactions the server has not confirmed yet, by message
   const [savingReactions, setSavingReactions] = useState<
@@ -491,6 +495,7 @@ const Chat = () => {
     if (blocked) {
       setShowImageUpload(false);
       setShowVoiceRecorder(false);
+      setShowGifs(false);
       setReactingTo(null);
       setPartnerTyping(false);
     } else if (
@@ -761,6 +766,9 @@ const Chat = () => {
       caption,
     });
 
+  const sendGif = (gif: Gif) =>
+    sendNew({ content: "GIF", type: "gif", ...gif });
+
   const sendVoiceMessage = (recording: Blob, duration: number) => {
     sendNew({
       content: `Voice message (${formatDuration(duration)})`,
@@ -880,6 +888,9 @@ const Chat = () => {
       !isSameGroup(message, next);
     const own = isOwn(message);
     const reactions = reactionsOf(message);
+    const hasPicture =
+      !message.isDeleted &&
+      (message.type === "image" || message.type === "gif");
     const menu = !message.delivery && (
       <MessageMenu
         message={message}
@@ -933,12 +944,12 @@ const Chat = () => {
                     : "border bg-card text-card-foreground",
                 // The last bubble of a group points to its sender
                 endsGroup && (own ? "rounded-br-md" : "rounded-bl-md"),
-                message.type === "image" && "p-1",
+                hasPicture && "p-1",
                 message.delivery && "opacity-70",
               )}
             >
               {message.replyTo && (
-                <div className={message.type === "image" ? "pb-1" : "p-1 pb-0"}>
+                <div className={hasPicture ? "pb-1" : "p-1 pb-0"}>
                   <MessageQuote
                     quote={currentQuote(message.replyTo)}
                     title={
@@ -962,6 +973,12 @@ const Chat = () => {
                 <ChatImage
                   imageUrl={message.imageUrl || message.content}
                   caption={message.caption}
+                />
+              ) : message.type === "gif" && message.gifUrl ? (
+                <ChatGif
+                  url={message.gifUrl}
+                  width={message.width}
+                  height={message.height}
                 />
               ) : message.type === "voice" ? (
                 <VoiceMessage
@@ -1214,6 +1231,19 @@ const Chat = () => {
                 <ImagePlus />
               </IconButton>
             )}
+            {!isEditing && hasGifs && (
+              <IconButton
+                label="Send a GIF"
+                onClick={() => setShowGifs(true)}
+                className={cn(
+                  "shrink-0 text-xs font-bold text-muted-foreground",
+                  // More room for the text on phones
+                  newMessage && "hidden sm:inline-flex",
+                )}
+              >
+                GIF
+              </IconButton>
+            )}
             <EmojiPicker onEmojiSelect={addEmoji} />
             <Textarea
               ref={inputRef}
@@ -1264,6 +1294,12 @@ const Chat = () => {
         isOpen={showImageUpload}
         onClose={() => setShowImageUpload(false)}
         onImageSend={sendImage}
+      />
+      <GifPicker
+        isOpen={showGifs}
+        onClose={() => setShowGifs(false)}
+        onSelect={sendGif}
+        onCloseAutoFocus={focusInput}
       />
       <ReactionPicker
         isOpen={!!reactingTo}

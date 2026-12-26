@@ -24,6 +24,9 @@ export const toMessageEvent = (message, { userId, username }) => {
     caption: type === "image" ? attachment?.caption : undefined,
     audioUrl: type === "voice" ? attachment?.url : undefined,
     duration: type === "voice" ? attachment?.duration : undefined,
+    gifUrl: type === "gif" ? attachment?.url : undefined,
+    width: type === "gif" ? attachment?.width : undefined,
+    height: type === "gif" ? attachment?.height : undefined,
   };
 };
 

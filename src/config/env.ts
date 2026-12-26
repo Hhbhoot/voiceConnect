@@ -29,6 +29,10 @@ export const API_CONFIG = {
   SOCKET_URL: backendUrl,
 };
 
+// For the GIF search, see src/services/gifs.ts. Everyone can see this key: the
+// GIF service wants to be asked by the app itself. Without it there are no GIFs.
+export const KLIPY_KEY: string | undefined = import.meta.env.VITE_KLIPY_KEY;
+
 // Used for calls if the backend's list of ICE servers cannot be loaded
 export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },

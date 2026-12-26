@@ -48,12 +48,15 @@ export interface Message {
   recipientId: string;
   content: string;
   timestamp: string;
-  type: "text" | "image" | "voice" | "system";
+  type: "text" | "image" | "voice" | "gif" | "system";
   imageUrl?: string;
   publicId?: string;
   caption?: string;
   audioUrl?: string;
   duration?: number;
+  gifUrl?: string;
+  width?: number; // GIFs, in pixels
+  height?: number;
   reactions?: Reaction[];
   status?: MessageStatus;
   isEdited?: boolean;
@@ -86,6 +89,9 @@ export const fromHistory = (msg: any): Message => ({
   caption: msg.type === "image" ? msg.attachment?.caption : undefined,
   audioUrl: msg.type === "voice" ? msg.attachment?.url : undefined,
   duration: msg.type === "voice" ? msg.attachment?.duration : undefined,
+  gifUrl: msg.type === "gif" ? msg.attachment?.url : undefined,
+  width: msg.type === "gif" ? msg.attachment?.width : undefined,
+  height: msg.type === "gif" ? msg.attachment?.height : undefined,
   reactions: msg.reactions,
 });
 

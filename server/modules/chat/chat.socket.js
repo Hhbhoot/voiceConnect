@@ -4,6 +4,7 @@ import Block from "../block/block.model.js";
 import { notifyDevices } from "../push/push.service.js";
 import { recordDelivered, recordRead } from "./receipts.service.js";
 import { emitMessage, toMessageEvent } from "./message.events.js";
+import { toGif } from "./gif.js";
 import { shorten } from "../shared/text.js";
 import { chatRoomId, isValidId } from "../shared/validate.js";
 
@@ -21,6 +22,7 @@ const countUnread = async (userId) => {
 
 // Attachment details by message type. The URL comes from the upload API.
 const toAttachment = (message) => {
+  if (message.type === "gif") return toGif(message);
   if (message.type === "image" && message.imageUrl) {
     return {
       url: message.imageUrl,
@@ -135,6 +137,9 @@ export default (io, socket) => {
       const { recipientId, message } = data || {};
       if (!isValidId(recipientId) || !message) {
         return respond({ ok: false, error: "Invalid message" });
+      }
+      if (message.type === "gif" && !toGif(message)) {
+        return respond({ ok: false, error: "This GIF cannot be sent" });
       }
       // Written before someone else signed in in the same browser
       if (message.senderId && message.senderId !== socket.userId) {

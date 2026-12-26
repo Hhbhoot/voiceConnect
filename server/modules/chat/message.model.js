@@ -39,7 +39,7 @@ const messageSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ["text", "image", "file", "voice", "system"],
+      enum: ["text", "image", "file", "voice", "gif", "system"],
       default: "text",
     },
     // For file attachments
@@ -52,6 +52,8 @@ const messageSchema = new mongoose.Schema(
       publicId: String,
       caption: String,
       duration: Number, // Voice messages, in seconds
+      width: Number, // GIFs, in pixels
+      height: Number,
     },
     // Chosen by the sender's app, so that retrying cannot send a message twice
     clientId: {
