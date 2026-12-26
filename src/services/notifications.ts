@@ -84,10 +84,10 @@ export class NotificationService {
       const title = senderName;
       const options = {
         body: this.truncateMessage(message),
-        icon: senderAvatar || "/icon-192.png",
+        icon: senderAvatar || "/app-icon-192.png",
         tag: `chat-${chatId}`, // One per sender; the server uses the same tag
         requireInteraction: false,
-        badge: senderAvatar || "/icon-192.png",
+        badge: "/notification-badge.png",
         data: {
           type: "chat",
           url: `/chat?user=${chatId}`,
@@ -164,7 +164,7 @@ export class NotificationService {
       const title = `${callerName} is calling`;
       const options = {
         body: "Click to answer the call",
-        icon: callerAvatar || "/icon-192.png",
+        icon: callerAvatar || "/app-icon-192.png",
         tag: "voiceconnect-incoming-call",
         requireInteraction: true,
         data: {
@@ -218,7 +218,7 @@ export class NotificationService {
 
       new Notification(`💬 ${count} new message${count > 1 ? "s" : ""}`, {
         body: `From ${senderText}`,
-        icon: "/icon-192.png",
+        icon: "/app-icon-192.png",
         tag: "voiceconnect-missed-messages",
         requireInteraction: false,
         data: {
@@ -241,7 +241,7 @@ export class NotificationService {
 
       new Notification(`📞 Call ended`, {
         body: `Call with ${callerName} lasted ${durationText}`,
-        icon: "/icon-192.png",
+        icon: "/app-icon-192.png",
         tag: "voiceconnect-call-ended",
         data: {
           type: "call_ended",
@@ -257,7 +257,7 @@ export class NotificationService {
     if (this.canNotify()) {
       new Notification(`📞 Missed call from ${callerName}`, {
         body: "You missed a call",
-        icon: "/icon-192.png",
+        icon: "/app-icon-192.png",
         tag: "voiceconnect-missed-call",
         requireInteraction: true,
         data: {

@@ -29,7 +29,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(message.title || "VoiceConnect", {
       body: message.body || "You have a new notification",
-      icon: "/icon-192.png",
+      icon: "/app-icon-192.png",
+      badge: "/notification-badge.png",
       tag: message.tag,
       renotify: Boolean(message.tag) && !message.silent,
       silent: Boolean(message.silent),
