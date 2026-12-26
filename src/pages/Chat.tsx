@@ -22,8 +22,10 @@ import IconButton from "@/components/IconButton";
 import ImageUpload from "@/components/ImageUpload";
 import MessageMenu from "@/components/MessageMenu";
 import MessageQuote from "@/components/MessageQuote";
+import MessageReactions from "@/components/MessageReactions";
 import MessageTicks from "@/components/MessageTicks";
 import UserAvatar from "@/components/UserAvatar";
+import ReactionPicker from "@/components/ReactionPicker";
 import VoiceMessage from "@/components/VoiceMessage";
 import VoiceRecorder from "@/components/VoiceRecorder";
 import {
@@ -50,6 +52,7 @@ import {
   MAX_MESSAGE_LENGTH,
   PAGE_SIZE,
   applyChange,
+  applyReaction,
   applyLatestPage,
   applyReceipt,
   fromHistory,
@@ -59,6 +62,7 @@ import {
   withUnsent,
   type Message,
   type Quote,
+  type ReactionEvent,
   type ReceiptEvent,
 } from "@/lib/messages";
 import { withReceipts } from "@/lib/receipts";
@@ -138,6 +142,11 @@ const Chat = () => {
   const [partnerProfile, setPartnerProfile] = useState<Partial<User>>({});
   const [showImageUpload, setShowImageUpload] = useState(false);
   const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
+  const [reactingTo, setReactingTo] = useState<Message | null>(null);
+  // The user\'s own reactions the server has not confirmed yet, by message
+  const [savingReactions, setSavingReactions] = useState<
+    Record<string, string | null>
+  >({});
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
   const [hasOlder, setHasOlder] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
@@ -273,6 +282,7 @@ const Chat = () => {
       socket.on("chat-history", handleChatHistory);
       socket.on("message-changed", handleChanged);
       socket.on("message-removed", handleRemoved);
+      socket.on("message-reaction", handleReaction);
       socket.on("messages-delivered", handleDelivered);
       socket.on("messages-read", handleRead);
       socket.on("typing", handleTyping);
@@ -294,6 +304,7 @@ const Chat = () => {
         socket.off("chat-history", handleChatHistory);
         socket.off("message-changed", handleChanged);
         socket.off("message-removed", handleRemoved);
+        socket.off("message-reaction", handleReaction);
         socket.off("messages-delivered", handleDelivered);
         socket.off("messages-read", handleRead);
         socket.off("typing", handleTyping);
@@ -480,6 +491,7 @@ const Chat = () => {
     if (blocked) {
       setShowImageUpload(false);
       setShowVoiceRecorder(false);
+      setReactingTo(null);
       setPartnerTyping(false);
     } else if (
       wasBlockedRef.current &&
@@ -559,6 +571,37 @@ const Chat = () => {
 
   const handleRemoved = ({ messageId }: { messageId: string }) =>
     removeMessage(messageId);
+
+  const handleReaction = (event: ReactionEvent) =>
+    setMessages((prev) => applyReaction(prev, event));
+
+  // Shown right away, and corrected if the server refuses it
+  const react = async (message: Message, emoji: string | null) => {
+    if (message.id in savingReactions) return;
+    setSavingReactions((prev) => ({ ...prev, [message.id]: emoji }));
+    try {
+      handleChanged(await messageService.react(message.id, emoji));
+    } catch (error) {
+      toast({
+        title: "Reaction not saved",
+        description: (error as Error).message,
+        variant: "destructive",
+      });
+    } finally {
+      setSavingReactions(({ [message.id]: _, ...others }) => others);
+    }
+  };
+
+  // Those to show, the user's own last
+  const reactionsOf = ({ id, reactions = [] }: Message) => {
+    const ownId = currentUser?.id;
+    const own =
+      id in savingReactions
+        ? savingReactions[id]
+        : reactions.find((r) => r.userId === ownId)?.emoji;
+    const theirs = reactions.find((r) => r.userId !== ownId)?.emoji;
+    return { own, theirs };
+  };
 
   // Back to writing a new message
   const leaveTarget = () => {
@@ -802,6 +845,11 @@ const Chat = () => {
     });
   };
 
+  const focusInput = (event: Event) => {
+    event.preventDefault();
+    (inputRef.current ?? unblockButtonRef.current)?.focus();
+  };
+
   if (!chatUser) return <NoPartner />;
 
   const partner = { ...chatUser, ...partnerProfile };
@@ -831,11 +879,15 @@ const Chat = () => {
       dayOf(next.timestamp) !== dayOf(message.timestamp) ||
       !isSameGroup(message, next);
     const own = isOwn(message);
+    const reactions = reactionsOf(message);
     const menu = !message.delivery && (
       <MessageMenu
         message={message}
         isOwn={own}
         canWrite={!blocked}
+        ownReaction={reactions.own}
+        onReact={(emoji) => react(message, emoji)}
+        onMoreReactions={() => setReactingTo(message)}
         onReply={() => startReply(message)}
         onEdit={() => startEdit(message)}
         onDelete={() => setDeleting(message)}
@@ -934,6 +986,15 @@ const Chat = () => {
               />
             )}
           </div>
+
+          {!message.isDeleted && (
+            <MessageReactions
+              {...reactions}
+              partnerName={partner.username}
+              disabled={blocked}
+              onReact={(emoji) => react(message, emoji)}
+            />
+          )}
 
           {message.delivery === "failed" && (
             <div
@@ -1197,15 +1258,18 @@ const Chat = () => {
         onClose={() => setDeleting(null)}
         onDeletedForEveryone={handleChanged}
         onDeletedForMe={removeMessage}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault(); // The message's menu may be gone
-          (inputRef.current ?? unblockButtonRef.current)?.focus();
-        }}
+        onCloseAutoFocus={focusInput} // The message's menu may be gone
       />
       <ImageUpload
         isOpen={showImageUpload}
         onClose={() => setShowImageUpload(false)}
         onImageSend={sendImage}
+      />
+      <ReactionPicker
+        isOpen={!!reactingTo}
+        onClose={() => setReactingTo(null)}
+        onSelect={(emoji) => reactingTo && react(reactingTo, emoji)}
+        onCloseAutoFocus={focusInput}
       />
       <VoiceRecorder
         isOpen={showVoiceRecorder}

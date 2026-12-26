@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { visibleReactions } from "./reactions.js";
 
 const QUOTE_LENGTH = 200;
 
@@ -102,6 +103,9 @@ const messageSchema = new mongoose.Schema(
     // Users who never get to see this message, because they had blocked the
     // sender when it was sent. Must not leave the server.
     hiddenFor: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+    // The reaction of each user by their id, see reactions.js. Must not leave the
+    // server like this.
+    reactions: Object,
     // How far the recipient got with this message where the sender must not
     // know, see receipts.service.js. The sender keeps seeing `status`. Must not
     // leave the server.
@@ -155,6 +159,7 @@ messageSchema.methods.toJSON = function () {
   delete messageObject.editedAtForRecipient;
   delete messageObject.deletedFor;
   delete messageObject.replyTo; // See toJSONFor
+  delete messageObject.reactions;
   delete messageObject.__v;
   return messageObject;
 };
@@ -202,6 +207,7 @@ messageSchema.methods.toJSONFor = function (userId) {
   const sender = this.sender?._id ?? this.sender;
   const message = this.toJSON();
   message.replyTo = toQuote(this.replyTo, userId);
+  message.reactions = visibleReactions(this, userId);
   return sender?.toString() === userId
     ? message
     : undoHiddenEdit(removeProgress(message), this);
@@ -324,6 +330,7 @@ messageSchema.statics.getRecentConversations = async function (
         "lastMessage.hiddenFor",
         "lastMessage.deletedFor",
         "lastMessage.hiddenStatus",
+        "lastMessage.reactions",
       ],
     },
   ]);

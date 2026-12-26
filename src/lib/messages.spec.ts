@@ -3,6 +3,7 @@ import {
   PAGE_SIZE,
   applyChange,
   applyLatestPage,
+  applyReaction,
   applyReceipt,
   canEdit,
   mergeMessages,
@@ -167,5 +168,55 @@ describe("edited and deleted messages", () => {
     expect(canEdit(message(1, now))).toBe(true);
     expect(canEdit(message(1, old))).toBe(false);
     expect(canEdit(message(1, { ...now, type: "image" }))).toBe(false);
+  });
+});
+
+describe("reactions", () => {
+  const reaction = (emoji: string | null, at: number, userId = "bob") => ({
+    userId,
+    emoji,
+    at,
+  });
+  const reactionsOf = ([{ reactions }]: Message[]) => reactions;
+
+  it("adds and replaces the reaction of one person", () => {
+    let shown = [message(1)];
+    for (const next of [reaction("👍", 1), reaction("❤️", 2, "alice")]) {
+      shown = applyReaction(shown, { messageId: "m1", reaction: next });
+    }
+    shown = applyReaction(shown, {
+      messageId: "m1",
+      reaction: reaction("😂", 3),
+    });
+    expect(reactionsOf(shown)).toEqual([
+      reaction("😂", 3),
+      reaction("❤️", 2, "alice"),
+    ]);
+  });
+
+  it("ignores old news, also in a page from the server", () => {
+    const current = [message(1, { reactions: [reaction(null, 5)] })];
+    const late = { messageId: "m1", reaction: reaction("👍", 4) };
+    expect(reactionsOf(applyReaction(current, late))).toEqual([
+      reaction(null, 5),
+    ]);
+    const page = [message(1, { reactions: [reaction("👍", 4)] })];
+    expect(reactionsOf(mergeMessages(current, page))).toEqual([
+      reaction(null, 5),
+    ]);
+  });
+
+  it("takes news from an answer with an older text", () => {
+    const current = [message(1, { editedAt: "2026-01-02", content: "new" })];
+    const page = [message(1, { reactions: [reaction("👍", 4)] })];
+    const [merged] = mergeMessages(current, page);
+    expect(merged.content).toBe("new");
+    expect(merged.reactions).toEqual([reaction("👍", 4)]);
+  });
+
+  it("removes them from a deleted message", () => {
+    const current = [message(1, { reactions: [reaction("👍", 4)] })];
+    const deleted = message(1, { isDeleted: true, content: "" });
+    expect(reactionsOf(applyChange(current, deleted))).toBeUndefined();
   });
 });

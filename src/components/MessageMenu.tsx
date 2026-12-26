@@ -1,18 +1,25 @@
 import { useRef, useState } from "react";
-import { MoreHorizontal, Pencil, Reply, Trash2 } from "lucide-react";
+import { MoreHorizontal, Pencil, Plus, Reply, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { canEdit, type Message } from "@/lib/messages";
+import { cn } from "@/lib/utils";
+
+const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 interface MessageMenuProps {
   message: Message;
   isOwn: boolean;
   canWrite: boolean; // Not while the other person is blocked
+  ownReaction?: string | null;
+  onReact: (emoji: string | null) => void;
+  onMoreReactions: () => void;
   onReply: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -22,6 +29,9 @@ const MessageMenu = ({
   message,
   isOwn,
   canWrite,
+  ownReaction,
+  onReact,
+  onMoreReactions,
   onReply,
   onEdit,
   onDelete,
@@ -55,6 +65,38 @@ const MessageMenu = ({
           action();
         }}
       >
+        {canChange && (
+          <>
+            <div role="group" aria-label="React" className="flex">
+              {QUICK_REACTIONS.map((emoji) => {
+                const isChosen = emoji === ownReaction;
+                return (
+                  <DropdownMenuItem
+                    key={emoji}
+                    onSelect={() => onReact(isChosen ? null : emoji)}
+                    aria-label={
+                      isChosen ? `Remove ${emoji}` : `React with ${emoji}`
+                    }
+                    className={cn(
+                      "h-10 w-10 justify-center p-0 text-xl",
+                      isChosen && "bg-primary/15",
+                    )}
+                  >
+                    {emoji}
+                  </DropdownMenuItem>
+                );
+              })}
+              <DropdownMenuItem
+                onSelect={choose(onMoreReactions)}
+                aria-label="More reactions"
+                className="h-10 w-10 justify-center p-0 text-muted-foreground"
+              >
+                <Plus className="h-5 w-5" />
+              </DropdownMenuItem>
+            </div>
+            <DropdownMenuSeparator />
+          </>
+        )}
         {canChange && (
           <DropdownMenuItem onSelect={choose(onReply)}>
             <Reply className="mr-2 h-4 w-4" />

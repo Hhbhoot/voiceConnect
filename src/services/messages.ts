@@ -25,6 +25,20 @@ export const messageService = {
     });
     return message;
   },
+  // null takes the reaction back
+  react: async (id: string, emoji: string | null): Promise<Message> => {
+    const { message } = await request(
+      `${id}/reaction`,
+      emoji === null
+        ? { method: "DELETE" }
+        : {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ emoji }),
+          },
+    );
+    return message;
+  },
   deleteForEveryone: async (id: string): Promise<Message> =>
     (await request(id, { method: "DELETE" })).message,
   deleteForMe: (id: string): Promise<unknown> =>

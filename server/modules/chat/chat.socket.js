@@ -4,16 +4,10 @@ import Block from "../block/block.model.js";
 import { notifyDevices } from "../push/push.service.js";
 import { recordDelivered, recordRead } from "./receipts.service.js";
 import { emitMessage, toMessageEvent } from "./message.events.js";
+import { shorten } from "../shared/text.js";
 import { chatRoomId, isValidId } from "../shared/validate.js";
 
 const DAY = 24 * 60 * 60;
-
-const shorten = (text, maxLength = 120) => {
-  const characters = [...text]; // Does not cut emoji in half
-  return characters.length > maxLength
-    ? `${characters.slice(0, maxLength).join("")}…`
-    : text;
-};
 
 // For the number on the app's icon. A notification is sent without it if
 // counting fails.

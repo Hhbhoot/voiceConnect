@@ -19,6 +19,7 @@ export const toMessageEvent = (message, { userId, username }) => {
     editedAt: seen.editedAt,
     isDeleted: seen.isDeleted || undefined,
     replyTo: seen.replyTo,
+    reactions: seen.reactions,
     imageUrl: type === "image" ? attachment?.url : undefined,
     caption: type === "image" ? attachment?.caption : undefined,
     audioUrl: type === "voice" ? attachment?.url : undefined,
