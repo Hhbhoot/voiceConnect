@@ -253,3 +253,93 @@ test("the switch is saved, private and checked", async () => {
   const users = await getJson("/api/users", bob);
   assert.equal(JSON.stringify(users).includes("readReceipts"), false);
 });
+
+test("a read during a block stays hidden if it was delivered before", async () => {
+  const [alice, bob] = await people();
+  const aliceSocket = await connect(alice);
+  const bobSocket = await connect(bob);
+  const message = await send(aliceSocket, bob, "hello");
+  received(bobSocket, alice);
+  await waitForEvent(aliceSocket, "messages-delivered");
+  const before = await seenBy(alice, bob, message);
+  await request(`/api/blocks/${bob.user.id}`, {
+    method: "PUT",
+    token: alice.token,
+  });
+  read(bobSocket, alice);
+  await waitForEvent(bobSocket, "messages-read");
+  assert.equal(await unread(bob), 0);
+  assert.deepEqual(await seenBy(alice, bob, message), before);
+  const reads = events(aliceSocket, "messages-read");
+  assert.ok(reads.every(({ userId }) => userId === alice.user.id));
+});
+
+test("a hidden read counts without a confirmation before it", async () => {
+  const [alice, bob] = await people();
+  const aliceSocket = await connect(alice);
+  const bobSocket = await connect(bob);
+  await setReceipts(bob, false);
+  const message = await send(aliceSocket, bob, "hello");
+  read(bobSocket, alice);
+  await waitForEvent(bobSocket, "messages-read");
+  assert.equal(await unread(bob), 0);
+  assert.equal((await seenBy(alice, bob, message)).status, "delivered");
+});
+
+test("a message arriving during a read is not lost from the unread count", async () => {
+  const [alice, bob] = await people();
+  const aliceSocket = await connect(alice);
+  const bobSocket = await connect(bob);
+  for (let i = 0; i < 40; i++) {
+    await send(aliceSocket, bob, `before ${i}`);
+    bobSocket.received.length = 0;
+    read(bobSocket, alice);
+    await wait(i % 10);
+    await send(aliceSocket, bob, `during ${i}`);
+    await waitForEvent(bobSocket, "messages-read");
+    await wait(30);
+    // The app counts new messages, and clears or reloads the count when read
+    const position = (isIt) => bobSocket.received.findIndex(isIt);
+    const arrived = position(({ data }) => data.content === `during ${i}`);
+    const cleared = position(({ event }) => event === "messages-read");
+    const { hasNewer } = bobSocket.received[cleared].data;
+    if (!hasNewer) {
+      const count = arrived > cleared ? 1 : 0;
+      assert.equal(
+        await unread(bob),
+        count,
+        JSON.stringify(bobSocket.received),
+      );
+    }
+    read(bobSocket, alice);
+    await wait(30);
+  }
+});
+
+test("the sender is only told what was really recorded", async () => {
+  const [alice, bob] = await people();
+  const aliceSocket = await connect(alice);
+  const devices = [await connect(bob), await connect(bob), await connect(bob)];
+  for (let i = 0; i < 25; i++) {
+    await Promise.all(
+      [1, 2, 3].map((n) => send(aliceSocket, bob, `${i}.${n}`)),
+    );
+    devices.forEach((device) => read(device, alice));
+    await wait(i % 6);
+    const change = setReceipts(bob, i % 2 === 1);
+    devices.forEach((device) => read(device, alice));
+    await change;
+  }
+  await wait(500);
+  const told = new Set(
+    events(aliceSocket, "messages-read").flatMap((e) => e.messageIds),
+  );
+  const messages = await getJson(
+    `/api/chat/${alice.user.id}/${bob.user.id}?limit=100`,
+    alice,
+  );
+  assert.equal(messages.length, 75);
+  for (const { id, status } of messages) {
+    assert.equal(told.has(id), status === "read");
+  }
+});

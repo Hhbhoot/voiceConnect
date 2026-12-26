@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useSocket } from "@/contexts/SocketContext";
+import type { ReceiptEvent } from "@/lib/messages";
+import { withReceipts } from "@/lib/receipts";
 import { authService } from "@/services/auth";
 import { chatService, type Conversation } from "@/services/chat";
 
@@ -12,8 +14,9 @@ export const useLoadConversations = () => {
 
   useEffect(() => {
     if (!socket) return;
-    const handleRead = (data: { conversationId: string; userId: string }) => {
+    const handleRead = (data: ReceiptEvent) => {
       if (data.userId !== authService.getCurrentUser()?.id) return;
+      if (data.hasNewer) return;
       readAtRef.current[data.conversationId] = performance.now();
     };
     socket.on("messages-read", handleRead);
@@ -25,8 +28,10 @@ export const useLoadConversations = () => {
   return async (): Promise<Conversation[]> => {
     const startedAt = performance.now();
     const conversations = await chatService.getConversations();
-    return conversations.map((c) =>
-      readAtRef.current[c._id] >= startedAt ? { ...c, unreadCount: 0 } : c,
-    );
+    return conversations.map((c) => ({
+      ...c,
+      lastMessage: withReceipts(c.lastMessage, c.lastMessage._id),
+      unreadCount: readAtRef.current[c._id] >= startedAt ? 0 : c.unreadCount,
+    }));
   };
 };

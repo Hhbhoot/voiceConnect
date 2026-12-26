@@ -25,6 +25,7 @@ import {
   type MessageStatus,
   type ReceiptEvent,
 } from "@/lib/messages";
+import { withReceipts } from "@/lib/receipts";
 import { cn } from "@/lib/utils";
 import { authService } from "@/services/auth";
 import type { Conversation } from "@/services/chat";
@@ -94,14 +95,17 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
       }
       const updated: Conversation = {
         ...current,
-        lastMessage: {
-          _id: message.id,
-          status: message.status,
-          content: message.content,
-          createdAt: message.timestamp,
-          sender: message.senderId,
-          type: message.type,
-        },
+        lastMessage: withReceipts(
+          {
+            _id: message.id,
+            status: message.status,
+            content: message.content,
+            createdAt: message.timestamp,
+            sender: message.senderId,
+            type: message.type,
+          },
+          message.id,
+        ),
         unreadCount: current.unreadCount + (isOwn ? 0 : 1),
       };
       setConversations((prev) => [
@@ -130,6 +134,10 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
     const handleRead = (data: ReceiptEvent) => {
       if (data.userId !== authService.getCurrentUser()?.id) {
         setLastStatus(data, "read");
+        return;
+      }
+      if (data.hasNewer) {
+        load();
         return;
       }
       setConversations((prev) =>

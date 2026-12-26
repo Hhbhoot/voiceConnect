@@ -12,16 +12,17 @@ import Block from "../block/block.model.js";
 // Without this, the sender could see in `updatedAt` that something was hidden
 const HIDDEN = { timestamps: false };
 
-// Applies the changes and returns the ids of the messages they apply to
-const update = async (filter, changes) => {
+// Moves the messages to this status and returns the ids of those that did.
+// Another request may have changed or hidden some of them in between.
+const advance = async (filter, status, timeField) => {
   const ids = await Message.distinct("_id", filter);
-  if (ids.length > 0) {
-    await Message.updateMany(
-      { ...filter, _id: { $in: ids } },
-      { $set: changes },
-    );
-  }
-  return ids;
+  if (ids.length === 0) return [];
+  const now = new Date();
+  await Message.updateMany(
+    { ...filter, _id: { $in: ids } },
+    { $set: { status, [timeField]: now } },
+  );
+  return Message.distinct("_id", { _id: { $in: ids }, [timeField]: now });
 };
 
 const tellSender = (io, event, senderId, recipientId, messageIds) => {
@@ -61,10 +62,7 @@ export const recordDelivered = async (io, userId, senderId) => {
         HIDDEN,
       );
     } else {
-      const ids = await update(filter, {
-        status: "delivered",
-        deliveredAt: new Date(),
-      });
+      const ids = await advance(filter, "delivered", "deliveredAt");
       tellSender(io, "messages-delivered", sender, userId, ids);
     }
   }
@@ -80,9 +78,13 @@ const shareReceipts = async (...userIds) =>
 // The user read the messages of `senderId`. Not recorded for someone they
 // blocked.
 export const recordRead = async (io, userId, senderId) => {
+  // Not the messages that arrive while this runs: the user has not seen them
+  const requestedAt = new Date();
+  await recordDelivered(io, userId, senderId);
+
   const { byUser, byPartner } = await Block.between(userId, senderId);
   if (byUser) return;
-  await recordDelivered(io, userId, senderId);
+  const isVisible = !byPartner && (await shareReceipts(userId, senderId));
 
   const unread = {
     sender: senderId,
@@ -91,25 +93,32 @@ export const recordRead = async (io, userId, senderId) => {
     hiddenStatus: { $ne: "read" },
     hiddenFor: { $ne: userId },
   };
-  const isVisible = !byPartner && (await shareReceipts(userId, senderId));
+  const seen = { ...unread, createdAt: { $lte: requestedAt } };
   if (isVisible) {
-    const ids = await update(
-      { ...unread, hiddenStatus: { $exists: false } },
-      { status: "read", readAt: new Date() },
+    const ids = await advance(
+      { ...seen, hiddenStatus: { $exists: false } },
+      "read",
+      "readAt",
     );
     tellSender(io, "messages-read", senderId, userId, ids);
   }
   await Message.updateMany(
     isVisible
-      ? { ...unread, hiddenStatus: "delivered" }
+      ? { ...seen, hiddenStatus: "delivered" }
       : {
-          ...unread,
+          ...seen,
           $or: [{ status: "delivered" }, { hiddenStatus: "delivered" }],
         },
     { $set: { hiddenStatus: "read" } },
     HIDDEN,
   );
 
-  // Clears the unread count in the user's own tabs and devices
-  io.to(userId).emit("messages-read", { conversationId: senderId, userId });
+  // Clears the unread count in the user's own tabs and devices, or has them
+  // load it again if there is something new
+  const hasNewer = Boolean(await Message.exists(unread));
+  io.to(userId).emit("messages-read", {
+    conversationId: senderId,
+    userId,
+    ...(hasNewer && { hasNewer }),
+  });
 };

@@ -16,6 +16,8 @@ export interface ReceiptEvent {
   conversationId: string;
   userId: string; // Who received or read them
   messageIds?: string[];
+  // In the reader's own tabs: other messages of this person are still unread
+  hasNewer?: boolean;
 }
 
 export interface Message {

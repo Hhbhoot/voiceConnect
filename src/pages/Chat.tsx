@@ -48,12 +48,17 @@ import {
   type Message,
   type ReceiptEvent,
 } from "@/lib/messages";
+import { withReceipts } from "@/lib/receipts";
 import { cn, createId } from "@/lib/utils";
 import { authFetch, authService, type User } from "@/services/auth";
 import { blockService } from "@/services/blocks";
 
 // How long to wait for the server before a message counts as not sent
 const SEND_TIMEOUT = 10000;
+
+const REFRESH_PAGE_SIZE = 100; // The most the server sends at once
+
+const fromServer = (msg: any) => withReceipts(fromHistory(msg), msg.id);
 
 // An error whose message can be shown to the user
 class DeliveryError extends Error {}
@@ -87,6 +92,8 @@ const Chat = () => {
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   const [newMessage, setNewMessage] = useState("");
   const [isTyping, setIsTyping] = useState(false);
   const [partnerTyping, setPartnerTyping] = useState(false);
@@ -319,11 +326,49 @@ const Chat = () => {
 
   // The newest messages: on opening the chat and after every reconnect
   const handleChatHistory = (history: any[]) => {
-    const latest = history.map(fromHistory).filter(isInThisChat);
+    const latest = history.map(fromServer).filter(isInThisChat);
     if (latest.length !== history.length) return; // Reply for a previous chat
     setMessages((prev) => applyLatestPage(prev, latest));
     setHasOlder(latest.length >= PAGE_SIZE);
     setIsLoadingHistory(false);
+    if (latest.length >= PAGE_SIZE) refreshOlderTicks(latest[0]);
+  };
+
+  const fetchBefore = async (messageId: string, limit: number) => {
+    const ownId = authService.getCurrentUser()?.id;
+    const response = await authFetch(
+      `${API_CONFIG.BASE_URL}/chat/${ownId}/${chatUserIdRef.current}` +
+        `?limit=${limit}&before=${messageId}`,
+    );
+    if (!response.ok) throw new Error(`Status ${response.status}`);
+    return (await response.json()).map(fromServer) as Message[];
+  };
+
+  // Messages above the newest page may have been read while the connection was
+  // lost. Only updates ticks: what is shown stays where it is.
+  const refreshOlderTicks = async (oldestLoaded: Message) => {
+    const partnerId = chatUserIdRef.current;
+    const oldestUnread = messagesRef.current.find(
+      (m) => !m.delivery && m.senderId !== partnerId && m.status !== "read",
+    );
+    if (!oldestUnread) return;
+    try {
+      let oldest = oldestLoaded;
+      while (new Date(oldestUnread.timestamp) < new Date(oldest.timestamp)) {
+        const page = await fetchBefore(oldest.id, REFRESH_PAGE_SIZE);
+        if (page.length === 0 || chatUserIdRef.current !== partnerId) return;
+        setMessages((prev) => {
+          const shown = new Set(prev.map((m) => m.id));
+          return mergeMessages(
+            prev,
+            page.filter((m) => shown.has(m.id)),
+          );
+        });
+        oldest = page[0];
+      }
+    } catch (error) {
+      console.error("Error refreshing message status:", error);
+    }
   };
 
   const loadOlderMessages = async () => {
@@ -334,12 +379,7 @@ const Chat = () => {
     isLoadingOlderRef.current = true;
     setIsLoadingOlder(true);
     try {
-      const response = await authFetch(
-        `${API_CONFIG.BASE_URL}/chat/${currentUser.id}/${partnerId}` +
-          `?limit=${PAGE_SIZE}&before=${oldest.id}`,
-      );
-      if (!response.ok) throw new Error(`Status ${response.status}`);
-      const older = (await response.json()).map(fromHistory);
+      const older = await fetchBefore(oldest.id, PAGE_SIZE);
       if (chatUserIdRef.current !== partnerId) return;
 
       const viewport = viewportRef.current;
@@ -430,7 +470,9 @@ const Chat = () => {
     ) {
       markAsRead();
     }
-    setMessages((prev) => mergeMessages(prev, [message]));
+    setMessages((prev) =>
+      mergeMessages(prev, [withReceipts(message, message.id)]),
+    );
   };
 
   const handleDelivered = (receipt: ReceiptEvent) =>
@@ -734,9 +776,12 @@ const Chat = () => {
                 </p>
               )}
             </div>
-            {own && !message.delivery && (
-              <MessageTicks status={message.status} />
-            )}
+            {own &&
+              (message.delivery ? (
+                <span className="w-4 shrink-0" /> // Room for the ticks
+              ) : (
+                <MessageTicks status={message.status} />
+              ))}
           </div>
 
           {message.delivery === "sending" && (
