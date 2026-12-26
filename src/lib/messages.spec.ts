@@ -1,9 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
   PAGE_SIZE,
+  applyChange,
   applyLatestPage,
   applyReceipt,
+  canEdit,
   mergeMessages,
+  refreshPage,
+  toQuote,
   withUnsent,
   type Message,
 } from "./messages";
@@ -69,6 +73,26 @@ describe("applyLatestPage", () => {
     expect(ids(merged)).toEqual(ids(latest));
   });
 
+  it("removes what was deleted on another device", () => {
+    const all = range(0, 80);
+    const page = [...range(29, 40), ...range(41, 80)]; // Without m40
+    expect(ids(applyLatestPage(all, page))).toEqual(
+      ids(all).filter((id) => id !== "m40"),
+    );
+    expect(ids(applyLatestPage(range(0, 5), range(2, 5)))).toEqual(
+      ids(range(2, 5)),
+    );
+    const older = [...range(0, 3), ...range(4, 20)];
+    expect(ids(refreshPage(range(0, 80), older, message(20)))).toEqual(
+      ids(range(0, 80)).filter((id) => id !== "m3"),
+    );
+  });
+
+  it("does not add older messages that are not loaded", () => {
+    const refreshed = refreshPage(range(10, 30), range(0, 20), message(20));
+    expect(ids(refreshed)).toEqual(ids(range(10, 30)));
+  });
+
   it("keeps a message that is newer than the page", () => {
     const latest = range(100, 100 + PAGE_SIZE);
     const merged = applyLatestPage([message(200)], latest);
@@ -106,5 +130,42 @@ describe("message status", () => {
     const sent = [message(1)];
     const old = { conversationId: "bob", userId: "bob" };
     expect(applyReceipt(sent, old, "read")).toEqual(sent);
+  });
+});
+
+describe("edited and deleted messages", () => {
+  const edited = (n: number, content: string, at: string) =>
+    message(n, { content, isEdited: true, editedAt: at });
+  const deleted = message(1, { content: "", isDeleted: true });
+
+  it("changes the message and the replies to it", () => {
+    const reply = message(2, { replyTo: toQuote(message(1)) });
+    const later = edited(1, "new", "2026-01-02");
+    const [m1, m2] = applyChange([message(1), reply], later);
+    expect(m1.content).toBe("new");
+    expect(m2.replyTo?.content).toBe("new");
+    const [d1, d2] = applyChange([m1, m2], deleted);
+    expect(d1.isDeleted).toBe(true);
+    expect(d2.replyTo).toEqual({ id: "m1", isDeleted: true });
+  });
+
+  it("does not add a message that is not loaded", () => {
+    expect(applyChange([message(5)], deleted)).toHaveLength(1);
+  });
+
+  it("is not undone by an older answer of the server", () => {
+    const later = edited(1, "new", "2026-01-02");
+    const [kept] = mergeMessages([later], [message(1, { status: "read" })]);
+    expect(kept).toMatchObject({ content: "new", status: "read" });
+    expect(mergeMessages([deleted], [later])[0].isDeleted).toBe(true);
+    expect(mergeMessages([later], [deleted])[0].isDeleted).toBe(true);
+  });
+
+  it("can only edit recent text messages", () => {
+    const now = { timestamp: new Date().toISOString() };
+    const old = { timestamp: new Date(Date.now() - 16 * 60000).toISOString() };
+    expect(canEdit(message(1, now))).toBe(true);
+    expect(canEdit(message(1, old))).toBe(false);
+    expect(canEdit(message(1, { ...now, type: "image" }))).toBe(false);
   });
 });

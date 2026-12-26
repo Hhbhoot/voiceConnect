@@ -4,19 +4,24 @@ import {
   ArrowDown,
   ArrowLeft,
   Ban,
+  Check,
   ImagePlus,
   MessageSquare,
   Mic,
   Phone,
   SendHorizontal,
   Video,
+  X,
 } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
 import ChatImage from "@/components/ChatImage";
+import DeleteMessageDialog from "@/components/DeleteMessageDialog";
 import EmojiPicker from "@/components/EmojiPicker";
 import EmptyState from "@/components/EmptyState";
 import IconButton from "@/components/IconButton";
 import ImageUpload from "@/components/ImageUpload";
+import MessageMenu from "@/components/MessageMenu";
+import MessageQuote from "@/components/MessageQuote";
 import MessageTicks from "@/components/MessageTicks";
 import UserAvatar from "@/components/UserAvatar";
 import VoiceMessage from "@/components/VoiceMessage";
@@ -44,18 +49,23 @@ import type { OutboxMessage } from "@/lib/outbox";
 import {
   MAX_MESSAGE_LENGTH,
   PAGE_SIZE,
+  applyChange,
   applyLatestPage,
   applyReceipt,
   fromHistory,
   mergeMessages,
+  refreshPage,
+  toQuote,
   withUnsent,
   type Message,
+  type Quote,
   type ReceiptEvent,
 } from "@/lib/messages";
 import { withReceipts } from "@/lib/receipts";
 import { cn, createId } from "@/lib/utils";
 import { authFetch, authService, type User } from "@/services/auth";
 import { blockService } from "@/services/blocks";
+import { messageService } from "@/services/messages";
 import { outbox } from "@/services/outbox";
 
 const REFRESH_PAGE_SIZE = 100; // The most the server sends at once
@@ -70,6 +80,11 @@ const isSameGroup = (a: Message, b: Message) =>
   a.senderId === b.senderId &&
   !a.delivery === !b.delivery &&
   new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime() < GROUP_GAP;
+
+interface Target {
+  action: "reply" | "edit";
+  message: Message; // As it was then. It may not be loaded any more.
+}
 
 // While a chat is opened from a link
 const NoPartner = () => (
@@ -104,6 +119,18 @@ const Chat = () => {
     [savedMessages, unsentMessages, chatUser?.id],
   );
   const [newMessage, setNewMessage] = useState("");
+  // The message being answered or edited
+  const [target, setTarget] = useState<Target | null>(null);
+  const targetMessage =
+    savedMessages.find((m) => m.id === target?.message.id) ?? target?.message;
+  const isEditing = target?.action === "edit";
+  // What the user was writing before editing started
+  const draftRef = useRef<{ text: string; reply: Target | null }>({
+    text: "",
+    reply: null,
+  });
+  const [deleting, setDeleting] = useState<Message | null>(null);
+  const [highlightedId, setHighlightedId] = useState<string>();
   const [isTyping, setIsTyping] = useState(false);
   const [partnerTyping, setPartnerTyping] = useState(false);
   const [isOnline, setIsOnline] = useState(chatUser?.isOnline ?? false);
@@ -116,6 +143,7 @@ const Chat = () => {
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [hasUnseen, setHasUnseen] = useState(false);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const blockButtonRef = useRef<HTMLButtonElement>(null);
   const unblockButtonRef = useRef<HTMLButtonElement>(null);
@@ -125,7 +153,7 @@ const Chat = () => {
   // Scroll handling
   const isNearBottomRef = useRef(true);
   const isLoadingOlderRef = useRef(false); // Scroll events outpace re-renders
-  const lastShownRef = useRef<{ id?: string; savedId?: string }>({});
+  const lastShownRef = useRef<{ id?: string; saved?: Message }>({});
   const keepDistanceFromBottomRef = useRef<number | null>(null);
   const typingTimeoutRef = useRef<NodeJS.Timeout>();
   const listenersSetupRef = useRef(false);
@@ -149,6 +177,9 @@ const Chat = () => {
     setPartnerProfile({});
 
     // Start empty when switching to another person
+    leaveTarget();
+    setTarget(null);
+    setDeleting(null);
     setMessages([]);
     setHasOlder(false);
     setHasUnseen(false);
@@ -240,6 +271,8 @@ const Chat = () => {
       // Socket event listeners for chat
       socket.on("message", handleNewMessage);
       socket.on("chat-history", handleChatHistory);
+      socket.on("message-changed", handleChanged);
+      socket.on("message-removed", handleRemoved);
       socket.on("messages-delivered", handleDelivered);
       socket.on("messages-read", handleRead);
       socket.on("typing", handleTyping);
@@ -259,6 +292,8 @@ const Chat = () => {
 
         socket.off("message", handleNewMessage);
         socket.off("chat-history", handleChatHistory);
+        socket.off("message-changed", handleChanged);
+        socket.off("message-removed", handleRemoved);
         socket.off("messages-delivered", handleDelivered);
         socket.off("messages-read", handleRead);
         socket.off("typing", handleTyping);
@@ -295,20 +330,35 @@ const Chat = () => {
     const last = messages[messages.length - 1];
     const lastSaved = savedMessages[savedMessages.length - 1];
     const before = lastShownRef.current;
-    lastShownRef.current = { id: last?.id, savedId: lastSaved?.id };
+    lastShownRef.current = { id: last?.id, saved: lastSaved };
     const isNew = !!last && last.id !== before.id;
-    if (!isNew && lastSaved?.id === before.savedId) return;
+    if (!isNew && lastSaved?.id === before.saved?.id) return;
 
     // Do not pull the user away from older messages they are reading
     if (isNearBottomRef.current || (isNew && last.delivery === "sending")) {
       scrollToBottom();
     } else if (
       lastSaved?.senderId === chatUser?.id &&
-      lastSaved?.id !== before.savedId
+      lastSaved.id !== before.saved?.id &&
+      // Not if the last one was deleted
+      lastSaved.timestamp >= (before.saved?.timestamp ?? "")
     ) {
       setHasUnseen(true);
     }
   }, [messages, isLoadingHistory]);
+
+  // Stay at the bottom when a photo loads, a message is edited, or the box to
+  // write in grows
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || !contentRef.current) return;
+    const observer = new ResizeObserver(() => {
+      if (isNearBottomRef.current) viewport.scrollTop = viewport.scrollHeight;
+    });
+    observer.observe(viewport);
+    observer.observe(contentRef.current);
+    return () => observer.disconnect();
+  }, [chatUser]);
 
   const handleScroll = (event: React.UIEvent<HTMLElement>) => {
     const viewport = event.currentTarget;
@@ -347,7 +397,7 @@ const Chat = () => {
     setMessages((prev) => applyLatestPage(prev, latest));
     setHasOlder(latest.length >= PAGE_SIZE);
     setIsLoadingHistory(false);
-    if (latest.length >= PAGE_SIZE) refreshOlderTicks(latest[0]);
+    if (latest.length >= PAGE_SIZE) refreshOlder(latest[0]);
   };
 
   const fetchBefore = async (messageId: string, limit: number) => {
@@ -360,30 +410,24 @@ const Chat = () => {
     return (await response.json()).map(fromServer) as Message[];
   };
 
-  // Messages above the newest page may have been read while the connection was
-  // lost. Only updates ticks: what is shown stays where it is.
-  const refreshOlderTicks = async (oldestLoaded: Message) => {
+  // Messages above the newest page may have been read, edited or deleted while
+  // the connection was lost. Only updates what is shown.
+  const refreshOlder = async (oldestLoaded: Message) => {
     const partnerId = chatUserIdRef.current;
-    const oldestUnread = messagesRef.current.find(
-      (m) => m.senderId !== partnerId && m.status !== "read",
-    );
-    if (!oldestUnread) return;
+    const [oldestShown] = messagesRef.current;
+    if (!oldestShown) return;
     try {
       let oldest = oldestLoaded;
-      while (new Date(oldestUnread.timestamp) < new Date(oldest.timestamp)) {
+      while (new Date(oldestShown.timestamp) < new Date(oldest.timestamp)) {
         const page = await fetchBefore(oldest.id, REFRESH_PAGE_SIZE);
-        if (page.length === 0 || chatUserIdRef.current !== partnerId) return;
-        setMessages((prev) => {
-          const shown = new Set(prev.map((m) => m.id));
-          return mergeMessages(
-            prev,
-            page.filter((m) => shown.has(m.id)),
-          );
-        });
+        if (chatUserIdRef.current !== partnerId) return;
+        const next = oldest;
+        setMessages((prev) => refreshPage(prev, page, next));
+        if (page.length === 0) return;
         oldest = page[0];
       }
     } catch (error) {
-      console.error("Error refreshing message status:", error);
+      console.error("Error refreshing older messages:", error);
     }
   };
 
@@ -497,6 +541,85 @@ const Chat = () => {
     [socket, chatUser],
   );
 
+  const handleChanged = (message: Message) => {
+    setMessages((prev) => applyChange(prev, withReceipts(message, message.id)));
+    setTarget((prev) =>
+      prev?.message.id === message.id ? { ...prev, message } : prev,
+    );
+  };
+
+  const removeMessage = (messageId: string) => {
+    setMessages((prev) => prev.filter((m) => m.id !== messageId));
+    setTarget((prev) =>
+      prev?.message.id === messageId
+        ? { ...prev, message: { ...prev.message, isDeleted: true } }
+        : prev,
+    );
+  };
+
+  const handleRemoved = ({ messageId }: { messageId: string }) =>
+    removeMessage(messageId);
+
+  // Back to writing a new message
+  const leaveTarget = () => {
+    if (isEditing) setNewMessage(draftRef.current.text);
+    setTarget(isEditing ? draftRef.current.reply : null);
+  };
+
+  const startReply = (message: Message) => {
+    leaveTarget();
+    setTarget({ action: "reply", message });
+    inputRef.current?.focus();
+  };
+
+  const startEdit = (message: Message, content = message.content) => {
+    if (!isEditing) draftRef.current = { text: newMessage, reply: target };
+    setTarget({ action: "edit", message });
+    setNewMessage(content);
+    inputRef.current?.focus();
+  };
+
+  // It was deleted in the meantime, or writing is no longer possible
+  const isTargetGone = targetMessage?.isDeleted || (target !== null && blocked);
+  useEffect(() => {
+    if (isTargetGone) leaveTarget();
+  }, [isTargetGone, target]);
+
+  // As it is once an edit was saved or refused
+  const latestRef = useRef({ isEditing, startEdit });
+  latestRef.current = { isEditing, startEdit };
+
+  // The user can go on writing meanwhile
+  const saveEdit = async (message: Message, content: string) => {
+    leaveTarget();
+    try {
+      handleChanged(await messageService.edit(message.id, content));
+    } catch (error) {
+      toast({
+        title: "Message could not be changed",
+        description: (error as Error).message,
+        variant: "destructive",
+      });
+      // Nothing written is lost: what is in the box now becomes the draft
+      const { isEditing, startEdit } = latestRef.current;
+      const isSameChat =
+        chatUserIdRef.current === message.recipientId && !isEditing;
+      if (isSameChat) startEdit(message, content);
+    }
+  };
+
+  const goToMessage = (messageId: string) => {
+    const row = document.getElementById(`message-${messageId}`);
+    row?.scrollIntoView({ block: "center" });
+    row?.focus({ preventScroll: true });
+    setHighlightedId(messageId);
+  };
+  useEffect(() => {
+    if (!highlightedId) return;
+    const timeout = setTimeout(() => setHighlightedId(undefined), 1500);
+    return () => clearTimeout(timeout);
+  }, [highlightedId]);
+
   const handleDelivered = (receipt: ReceiptEvent) =>
     setMessages((prev) => applyReceipt(prev, receipt, "delivered"));
 
@@ -553,14 +676,22 @@ const Chat = () => {
         avatar: partner.avatar,
       },
       timestamp: new Date().toISOString(),
+      replyTo:
+        target?.action === "reply" && targetMessage
+          ? toQuote(targetMessage)
+          : undefined,
       ...message,
     });
+    if (target?.action === "reply") setTarget(null);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     // Enter also confirms a suggestion when typing e.g. Japanese
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       sendMessage(e);
+    } else if (e.key === "Escape" && target) {
+      e.preventDefault();
+      leaveTarget();
     }
   };
 
@@ -568,6 +699,11 @@ const Chat = () => {
     e.preventDefault();
     const content = newMessage.trim();
     if (!content) return;
+    inputRef.current?.focus(); // The button may be gone
+    if (isEditing) {
+      saveEdit(targetMessage!, content);
+      return;
+    }
 
     sendNew({ content, type: "text" });
     setNewMessage("");
@@ -609,7 +745,14 @@ const Chat = () => {
     setNewMessage(e.target.value);
 
     // Handle typing indicator
-    if (e.target.value && !isTyping && socket && currentUser && isConnected) {
+    if (
+      e.target.value &&
+      !isEditing &&
+      !isTyping &&
+      socket &&
+      currentUser &&
+      isConnected
+    ) {
       setIsTyping(true);
       socket.emit("typing", {
         recipientId: chatUser?.id,
@@ -663,6 +806,18 @@ const Chat = () => {
 
   const partner = { ...chatUser, ...partnerProfile };
 
+  // Replies that are not sent yet do not hear of changes to the original
+  const currentQuote = (quote: Quote): Quote => {
+    const original = savedMessages.find((m) => m.id === quote.id);
+    if (!original) return quote;
+    return original.isDeleted
+      ? { id: quote.id, isDeleted: true }
+      : toQuote(original);
+  };
+
+  const nameOf = (userId?: string) =>
+    userId === currentUser?.id ? "You" : partner.username;
+
   const isOwn = (message: Message) => message.senderId === currentUser?.id;
 
   const renderMessage = (message: Message, index: number) => {
@@ -676,9 +831,27 @@ const Chat = () => {
       dayOf(next.timestamp) !== dayOf(message.timestamp) ||
       !isSameGroup(message, next);
     const own = isOwn(message);
+    const menu = !message.delivery && (
+      <MessageMenu
+        message={message}
+        isOwn={own}
+        canWrite={!blocked}
+        onReply={() => startReply(message)}
+        onEdit={() => startEdit(message)}
+        onDelete={() => setDeleting(message)}
+      />
+    );
 
     return (
-      <li key={message.clientId ?? message.id}>
+      <li
+        key={message.clientId ?? message.id}
+        id={`message-${message.id}`}
+        tabIndex={-1}
+        className={cn(
+          "rounded-lg outline-none transition-colors duration-500",
+          message.id === highlightedId && "bg-primary/15",
+        )}
+      >
         {startsDay && (
           <p className="pb-2 pt-6 text-center text-xs font-medium text-muted-foreground">
             {formatDay(message.timestamp)}
@@ -693,23 +866,47 @@ const Chat = () => {
         >
           <div
             className={cn(
-              "flex w-full items-end gap-1",
+              "group flex w-full items-end gap-1",
               own ? "justify-end" : "justify-start",
             )}
           >
+            {own && menu}
             <div
               className={cn(
                 "max-w-[85%] overflow-hidden rounded-2xl sm:max-w-[70%]",
-                own
-                  ? "bg-primary text-primary-foreground"
-                  : "border bg-card text-card-foreground",
+                message.isDeleted
+                  ? "border bg-transparent text-muted-foreground"
+                  : own
+                    ? "bg-primary text-primary-foreground"
+                    : "border bg-card text-card-foreground",
                 // The last bubble of a group points to its sender
                 endsGroup && (own ? "rounded-br-md" : "rounded-bl-md"),
                 message.type === "image" && "p-1",
                 message.delivery && "opacity-70",
               )}
             >
-              {message.type === "image" ? (
+              {message.replyTo && (
+                <div className={message.type === "image" ? "pb-1" : "p-1 pb-0"}>
+                  <MessageQuote
+                    quote={currentQuote(message.replyTo)}
+                    title={
+                      <>
+                        <span className="sr-only">Reply to </span>
+                        {nameOf(message.replyTo.senderId)}
+                      </>
+                    }
+                    isOnPrimary={own}
+                    onClick={
+                      savedMessages.some((m) => m.id === message.replyTo?.id)
+                        ? () => goToMessage(message.replyTo!.id)
+                        : undefined
+                    }
+                  />
+                </div>
+              )}
+              {message.isDeleted ? (
+                <p className="px-3.5 py-2 text-sm italic">Message deleted</p>
+              ) : message.type === "image" ? (
                 <ChatImage
                   imageUrl={message.imageUrl || message.content}
                   caption={message.caption}
@@ -723,10 +920,14 @@ const Chat = () => {
               ) : (
                 <p className="whitespace-pre-wrap break-words px-3.5 py-2 text-[15px] leading-snug">
                   {message.content}
+                  {message.isEdited && (
+                    <span className="ml-2 text-xs opacity-80">Edited</span>
+                  )}
                 </p>
               )}
             </div>
-            {own && (
+            {!own && menu}
+            {own && !message.isDeleted && (
               <MessageTicks
                 delivery={message.delivery}
                 status={message.status}
@@ -852,38 +1053,40 @@ const Chat = () => {
           onScroll={handleScroll}
           className="h-full overflow-y-auto px-4 pb-4 [overflow-anchor:none]"
         >
-          {isLoadingHistory && messages.length === 0 ? (
-            <p
-              role="status"
-              className="py-16 text-center text-sm text-muted-foreground"
-            >
-              Loading messages...
-            </p>
-          ) : messages.length === 0 ? (
-            <EmptyState
-              icon={MessageSquare}
-              title="No messages yet"
-              description={
-                blocked ? undefined : `Say hello to ${partner.username}.`
-              }
-            />
-          ) : (
-            <div className="mx-auto max-w-3xl">
-              {hasOlder && (
-                <div className="flex justify-center pt-4">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={loadOlderMessages}
-                    disabled={isLoadingOlder}
-                  >
-                    {isLoadingOlder ? "Loading..." : "Load older messages"}
-                  </Button>
-                </div>
-              )}
-              <ul>{messages.map(renderMessage)}</ul>
-            </div>
-          )}
+          <div ref={contentRef}>
+            {isLoadingHistory && messages.length === 0 ? (
+              <p
+                role="status"
+                className="py-16 text-center text-sm text-muted-foreground"
+              >
+                Loading messages...
+              </p>
+            ) : messages.length === 0 ? (
+              <EmptyState
+                icon={MessageSquare}
+                title="No messages yet"
+                description={
+                  blocked ? undefined : `Say hello to ${partner.username}.`
+                }
+              />
+            ) : (
+              <div className="mx-auto max-w-3xl">
+                {hasOlder && (
+                  <div className="flex justify-center pt-4">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={loadOlderMessages}
+                      disabled={isLoadingOlder}
+                    >
+                      {isLoadingOlder ? "Loading..." : "Load older messages"}
+                    </Button>
+                  </div>
+                )}
+                <ul>{messages.map(renderMessage)}</ul>
+              </div>
+            )}
+          </div>
         </div>
         {hasUnseen && (
           <Button
@@ -916,14 +1119,40 @@ const Chat = () => {
           onSubmit={sendMessage}
           className="shrink-0 border-t bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         >
+          {target && targetMessage && (
+            <div className="mx-auto mb-2 flex max-w-3xl items-center gap-1">
+              <div className="min-w-0 flex-1">
+                <MessageQuote
+                  quote={toQuote(targetMessage)}
+                  title={
+                    isEditing
+                      ? "Edit message"
+                      : `Reply to ${isOwn(targetMessage) ? "yourself" : partner.username}`
+                  }
+                />
+              </div>
+              <IconButton
+                label={isEditing ? "Cancel editing" : "Cancel reply"}
+                onClick={() => {
+                  leaveTarget();
+                  inputRef.current?.focus();
+                }}
+                className="shrink-0 text-muted-foreground"
+              >
+                <X />
+              </IconButton>
+            </div>
+          )}
           <div className="mx-auto flex max-w-3xl items-end gap-1">
-            <IconButton
-              label="Send a photo"
-              onClick={() => setShowImageUpload(true)}
-              className="shrink-0 text-muted-foreground"
-            >
-              <ImagePlus />
-            </IconButton>
+            {!isEditing && (
+              <IconButton
+                label="Send a photo"
+                onClick={() => setShowImageUpload(true)}
+                className="shrink-0 text-muted-foreground"
+              >
+                <ImagePlus />
+              </IconButton>
+            )}
             <EmojiPicker onEmojiSelect={addEmoji} />
             <Textarea
               ref={inputRef}
@@ -931,19 +1160,22 @@ const Chat = () => {
               value={newMessage}
               onChange={handleInputChange}
               onKeyDown={handleKeyDown}
-              aria-label={`Message ${partner.username}`}
+              aria-label={
+                isEditing ? "Edit message" : `Message ${partner.username}`
+              }
               placeholder="Write a message"
               maxLength={MAX_MESSAGE_LENGTH}
               className="max-h-36 min-h-10 flex-1 resize-none bg-background py-2"
             />
-            {newMessage.trim() ? (
+            {newMessage.trim() || isEditing ? (
               <Button
                 type="submit"
                 size="icon"
-                aria-label="Send"
+                aria-label={isEditing ? "Save changes" : "Send"}
+                disabled={!newMessage.trim()}
                 className="ml-1 shrink-0"
               >
-                <SendHorizontal />
+                {isEditing ? <Check /> : <SendHorizontal />}
               </Button>
             ) : (
               <IconButton
@@ -958,6 +1190,18 @@ const Chat = () => {
         </form>
       )}
 
+      <DeleteMessageDialog
+        message={deleting}
+        isOwn={!!deleting && isOwn(deleting)}
+        partnerName={partner.username}
+        onClose={() => setDeleting(null)}
+        onDeletedForEveryone={handleChanged}
+        onDeletedForMe={removeMessage}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault(); // The message's menu may be gone
+          (inputRef.current ?? unblockButtonRef.current)?.focus();
+        }}
+      />
       <ImageUpload
         isOpen={showImageUpload}
         onClose={() => setShowImageUpload(false)}

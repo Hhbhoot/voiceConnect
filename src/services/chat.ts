@@ -13,6 +13,7 @@ export interface Conversation {
     createdAt: string;
     sender: string; // User id
     type: string;
+    isDeleted?: boolean;
   };
   unreadCount: number;
 }
