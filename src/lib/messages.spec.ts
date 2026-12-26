@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   PAGE_SIZE,
   applyLatestPage,
+  applyReceipt,
   mergeMessages,
   type Message,
 } from "./messages";
@@ -69,5 +70,38 @@ describe("applyLatestPage", () => {
     expect(merged[0].id).toBe("m100");
     expect(merged.at(-1)?.id).toBe("c1");
     expect(merged).toHaveLength(PAGE_SIZE + 1);
+  });
+});
+
+describe("message status", () => {
+  const receipt = (...messageIds: string[]) => ({
+    conversationId: "bob",
+    userId: "bob",
+    messageIds,
+  });
+  const statuses = (messages: Message[]) => messages.map((m) => m.status);
+
+  it("changes only the messages named", () => {
+    const sent = range(1, 4).map((m) => ({ ...m, status: "sent" as const }));
+    expect(statuses(applyReceipt(sent, receipt("m1", "m3"), "read"))).toEqual([
+      "read",
+      "sent",
+      "read",
+    ]);
+  });
+
+  it("never goes back, whatever arrives late", () => {
+    const read = [message(1, { status: "read" })];
+    expect(statuses(applyReceipt(read, receipt("m1"), "delivered"))).toEqual([
+      "read",
+    ]);
+    const late = message(1, { status: "sent" });
+    expect(statuses(mergeMessages(read, [late]))).toEqual(["read"]);
+  });
+
+  it("ignores receipts of an older server, which name no messages", () => {
+    const sent = [message(1)];
+    const old = { conversationId: "bob", userId: "bob" };
+    expect(applyReceipt(sent, old, "read")).toEqual(sent);
   });
 });

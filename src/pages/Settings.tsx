@@ -23,6 +23,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { useBlocks } from "@/contexts/BlockContext";
 import { authService } from "@/services/auth";
 import { notificationService } from "@/services/notifications";
+import { profileService } from "@/services/profile";
 import { disablePush, enablePush } from "@/services/push";
 import {
   getSettings,
@@ -166,6 +167,80 @@ const BlockedPeople = () => {
   );
 };
 
+// Saved in the account, unlike the settings of this device
+const ReadReceipts = () => {
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(
+    "loading",
+  );
+  const [enabled, setEnabled] = useState<boolean>();
+  const isSavingRef = useRef(false);
+  const { toast } = useToast();
+
+  const load = async () => {
+    setStatus("loading");
+    try {
+      setEnabled((await profileService.get()).readReceipts);
+      setStatus("ready");
+    } catch (error) {
+      console.error("Read receipts error:", error);
+      setStatus("error");
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  // The switch stays enabled while saving, to keep the keyboard focus on it
+  const save = async (readReceipts: boolean) => {
+    if (isSavingRef.current) return;
+    isSavingRef.current = true;
+    setEnabled(readReceipts);
+    try {
+      await profileService.update({ readReceipts });
+    } catch (error) {
+      console.error("Read receipts error:", error);
+      setEnabled(!readReceipts);
+      toast({
+        title: "Read receipts were not changed",
+        description: "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      isSavingRef.current = false;
+    }
+  };
+
+  // The server is older than this app
+  if (status === "ready" && enabled === undefined) return null;
+
+  return (
+    <Row
+      id="read-receipts"
+      label="Read receipts"
+      description={
+        status === "error"
+          ? "This setting could not be loaded."
+          : "Others see when you read their messages. If you turn this off, you won't see when they read yours either."
+      }
+    >
+      {status === "loading" && (
+        <span role="status" className="text-sm text-muted-foreground">
+          Loading...
+        </span>
+      )}
+      {status === "error" && (
+        <Button variant="outline" size="sm" onClick={load}>
+          Try again
+        </Button>
+      )}
+      {status === "ready" && (
+        <Switch id="read-receipts" checked={enabled} onCheckedChange={save} />
+      )}
+    </Row>
+  );
+};
+
 // iPhones and iPads only allow notifications for apps on the home screen
 const needsInstall =
   !("Notification" in window) &&
@@ -280,6 +355,7 @@ const Settings = () => {
           </Section>
 
           <Section title="Privacy">
+            <ReadReceipts />
             <Row
               label="Call history"
               description="Clears your own list. The people you called keep theirs."

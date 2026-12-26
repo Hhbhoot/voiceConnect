@@ -10,6 +10,7 @@ import { useNavigate } from "react-router-dom";
 import EmptyState from "@/components/EmptyState";
 import IconButton from "@/components/IconButton";
 import ListSkeleton from "@/components/ListSkeleton";
+import MessageTicks from "@/components/MessageTicks";
 import PageHeader from "@/components/PageHeader";
 import SearchInput from "@/components/SearchInput";
 import UserAvatar from "@/components/UserAvatar";
@@ -18,16 +19,23 @@ import { useBlocks } from "@/contexts/BlockContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { useLoadConversations } from "@/hooks/use-load-conversations";
 import { formatShort } from "@/lib/format";
-import type { Message } from "@/lib/messages";
+import {
+  furthest,
+  type Message,
+  type MessageStatus,
+  type ReceiptEvent,
+} from "@/lib/messages";
+import { withReceipts } from "@/lib/receipts";
 import { cn } from "@/lib/utils";
 import { authService } from "@/services/auth";
 import type { Conversation } from "@/services/chat";
 
 const Preview = ({ conversation }: { conversation: Conversation }) => {
-  const { type, content, sender } = conversation.lastMessage;
+  const { type, content, sender, status } = conversation.lastMessage;
   const isOwn = sender === authService.getCurrentUser()?.id;
   return (
     <span className="flex min-w-0 items-center gap-1">
+      {isOwn && <MessageTicks status={status} />}
       {isOwn && <span className="shrink-0">You:</span>}
       {type === "image" && <ImageIcon className="h-3.5 w-3.5 shrink-0" />}
       {type === "voice" && <Mic className="h-3.5 w-3.5 shrink-0" />}
@@ -87,12 +95,17 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
       }
       const updated: Conversation = {
         ...current,
-        lastMessage: {
-          content: message.content,
-          createdAt: message.timestamp,
-          sender: message.senderId,
-          type: message.type,
-        },
+        lastMessage: withReceipts(
+          {
+            _id: message.id,
+            status: message.status,
+            content: message.content,
+            createdAt: message.timestamp,
+            sender: message.senderId,
+            type: message.type,
+          },
+          message.id,
+        ),
         unreadCount: current.unreadCount + (isOwn ? 0 : 1),
       };
       setConversations((prev) => [
@@ -101,8 +114,32 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
       ]);
     };
 
-    const handleRead = (data: { conversationId: string; userId: string }) => {
-      if (data.userId !== authService.getCurrentUser()?.id) return;
+    const setLastStatus = (receipt: ReceiptEvent, status: MessageStatus) =>
+      setConversations((prev) =>
+        prev.map((c) =>
+          receipt.messageIds?.includes(c.lastMessage._id)
+            ? {
+                ...c,
+                lastMessage: {
+                  ...c.lastMessage,
+                  status: furthest(c.lastMessage.status, status),
+                },
+              }
+            : c,
+        ),
+      );
+    const handleDelivered = (receipt: ReceiptEvent) =>
+      setLastStatus(receipt, "delivered");
+
+    const handleRead = (data: ReceiptEvent) => {
+      if (data.userId !== authService.getCurrentUser()?.id) {
+        setLastStatus(data, "read");
+        return;
+      }
+      if (data.hasNewer) {
+        load();
+        return;
+      }
       setConversations((prev) =>
         prev.map((c) =>
           c._id === data.conversationId ? { ...c, unreadCount: 0 } : c,
@@ -140,6 +177,7 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
       );
 
     socket.on("message", handleMessage);
+    socket.on("messages-delivered", handleDelivered);
     socket.on("messages-read", handleRead);
     socket.on("user-updated", handleProfile);
     socket.on("user-online", handleOnline);
@@ -147,6 +185,7 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
     socket.on("blocks-changed", load);
     return () => {
       socket.off("message", handleMessage);
+      socket.off("messages-delivered", handleDelivered);
       socket.off("messages-read", handleRead);
       socket.off("user-updated", handleProfile);
       socket.off("user-online", handleOnline);

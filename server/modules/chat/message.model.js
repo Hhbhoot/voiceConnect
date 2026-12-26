@@ -50,7 +50,6 @@ const messageSchema = new mongoose.Schema(
     },
     deliveredAt: {
       type: Date,
-      default: Date.now,
     },
     // For system messages (user joined, left, etc.)
     systemData: {
@@ -74,8 +73,9 @@ const messageSchema = new mongoose.Schema(
     // Users who never get to see this message, because they had blocked the
     // sender when it was sent. Must not leave the server.
     hiddenFor: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
-    // How far the recipient got with this message while the sender had
-    // blocked them. The sender keeps seeing `status`. Must not leave the server.
+    // How far the recipient got with this message where the sender must not
+    // know, see receipts.service.js. The sender keeps seeing `status`. Must not
+    // leave the server.
     hiddenStatus: {
       type: String,
       enum: ["delivered", "read"],
@@ -90,6 +90,7 @@ const messageSchema = new mongoose.Schema(
 messageSchema.index({ sender: 1, recipient: 1, createdAt: -1 });
 messageSchema.index({ createdAt: -1 });
 messageSchema.index({ status: 1 });
+messageSchema.index({ recipient: 1, status: 1 });
 messageSchema.index(
   { sender: 1, clientId: 1 },
   { unique: true, partialFilterExpression: { clientId: { $type: "string" } } },
@@ -125,20 +126,20 @@ messageSchema.methods.toJSON = function () {
   return messageObject;
 };
 
-messageSchema.methods.markAsRead = async function () {
-  if (this.status !== "read") {
-    this.status = "read";
-    this.readAt = new Date();
-    await this.save();
-  }
+// Only the sender may see how far a message got. The recipient could tell from
+// it that the sender blocked them or turned off read receipts.
+const removeProgress = (message) => {
+  delete message.status;
+  delete message.deliveredAt;
+  delete message.readAt;
+  delete message.updatedAt;
+  return message;
 };
 
-messageSchema.methods.markAsDelivered = async function () {
-  if (this.status === "sent") {
-    this.status = "delivered";
-    this.deliveredAt = new Date();
-    await this.save();
-  }
+messageSchema.methods.toJSONFor = function (userId) {
+  const sender = this.sender?._id ?? this.sender;
+  const message = this.toJSON();
+  return sender?.toString() === userId ? message : removeProgress(message);
 };
 
 messageSchema.methods.softDelete = async function () {
@@ -264,41 +265,10 @@ messageSchema.statics.getRecentConversations = async function (
     },
   ]);
 
-  return conversations;
-};
-
-// Marks the messages of `partnerId` to `userId` as read. When the partner has
-// blocked the user, or the user got the message during such a block, the read
-// is kept in `hiddenStatus`, so the partner never sees it.
-messageSchema.statics.markConversationAsRead = async function (
-  userId,
-  partnerId,
-  { blockedBySender = false } = {},
-) {
-  const unread = {
-    sender: partnerId,
-    recipient: userId,
-    status: { $ne: "read" },
-    hiddenStatus: { $ne: "read" },
-    hiddenFor: { $ne: userId },
-  };
-  if (blockedBySender) {
-    await this.updateMany(unread, { $set: { hiddenStatus: "read" } });
-    return;
+  for (const { lastMessage } of conversations) {
+    if (lastMessage.sender.toString() !== userId) removeProgress(lastMessage);
   }
-  await this.updateMany(
-    { ...unread, hiddenStatus: "delivered" },
-    { $set: { hiddenStatus: "read" } },
-  );
-  await this.updateMany(
-    { ...unread, hiddenStatus: { $exists: false } },
-    {
-      $set: {
-        status: "read",
-        readAt: new Date(),
-      },
-    },
-  );
+  return conversations;
 };
 
 messageSchema.statics.getUnreadCount = async function (userId) {

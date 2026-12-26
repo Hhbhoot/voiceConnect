@@ -16,6 +16,7 @@ import EmojiPicker from "@/components/EmojiPicker";
 import EmptyState from "@/components/EmptyState";
 import IconButton from "@/components/IconButton";
 import ImageUpload from "@/components/ImageUpload";
+import MessageTicks from "@/components/MessageTicks";
 import UserAvatar from "@/components/UserAvatar";
 import VoiceMessage from "@/components/VoiceMessage";
 import VoiceRecorder from "@/components/VoiceRecorder";
@@ -41,17 +42,23 @@ import {
   MAX_MESSAGE_LENGTH,
   PAGE_SIZE,
   applyLatestPage,
+  applyReceipt,
   fromHistory,
   mergeMessages,
   type Message,
+  type ReceiptEvent,
 } from "@/lib/messages";
+import { withReceipts } from "@/lib/receipts";
 import { cn, createId } from "@/lib/utils";
 import { authFetch, authService, type User } from "@/services/auth";
 import { blockService } from "@/services/blocks";
-import { chatService } from "@/services/chat";
 
 // How long to wait for the server before a message counts as not sent
 const SEND_TIMEOUT = 10000;
+
+const REFRESH_PAGE_SIZE = 100; // The most the server sends at once
+
+const fromServer = (msg: any) => withReceipts(fromHistory(msg), msg.id);
 
 // An error whose message can be shown to the user
 class DeliveryError extends Error {}
@@ -85,6 +92,8 @@ const Chat = () => {
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   const [newMessage, setNewMessage] = useState("");
   const [isTyping, setIsTyping] = useState(false);
   const [partnerTyping, setPartnerTyping] = useState(false);
@@ -213,16 +222,8 @@ const Chat = () => {
           chatPartnerId: chatUser.id,
         });
 
-        // Mark messages as read when entering chat
-        socket.emit("mark-messages-read", {
-          senderId: chatUser.id,
-          recipientId: currentUser.id,
-        });
-
-        // Also call the API for persistence
-        chatService
-          .markAsRead(chatUser.id)
-          .catch((err) => console.error("Failed to mark as read:", err));
+        // Not in a background tab: that happens when the user returns to it
+        if (document.visibilityState === "visible") markAsRead();
 
         chatRoomJoinedRef.current = true;
       }
@@ -230,6 +231,8 @@ const Chat = () => {
       // Socket event listeners for chat
       socket.on("message", handleNewMessage);
       socket.on("chat-history", handleChatHistory);
+      socket.on("messages-delivered", handleDelivered);
+      socket.on("messages-read", handleRead);
       socket.on("typing", handleTyping);
       socket.on("stop-typing", handleStopTyping);
       socket.on("user-online", handleUserOnline);
@@ -247,6 +250,8 @@ const Chat = () => {
 
         socket.off("message", handleNewMessage);
         socket.off("chat-history", handleChatHistory);
+        socket.off("messages-delivered", handleDelivered);
+        socket.off("messages-read", handleRead);
         socket.off("typing", handleTyping);
         socket.off("stop-typing", handleStopTyping);
         socket.off("user-online", handleUserOnline);
@@ -321,11 +326,49 @@ const Chat = () => {
 
   // The newest messages: on opening the chat and after every reconnect
   const handleChatHistory = (history: any[]) => {
-    const latest = history.map(fromHistory).filter(isInThisChat);
+    const latest = history.map(fromServer).filter(isInThisChat);
     if (latest.length !== history.length) return; // Reply for a previous chat
     setMessages((prev) => applyLatestPage(prev, latest));
     setHasOlder(latest.length >= PAGE_SIZE);
     setIsLoadingHistory(false);
+    if (latest.length >= PAGE_SIZE) refreshOlderTicks(latest[0]);
+  };
+
+  const fetchBefore = async (messageId: string, limit: number) => {
+    const ownId = authService.getCurrentUser()?.id;
+    const response = await authFetch(
+      `${API_CONFIG.BASE_URL}/chat/${ownId}/${chatUserIdRef.current}` +
+        `?limit=${limit}&before=${messageId}`,
+    );
+    if (!response.ok) throw new Error(`Status ${response.status}`);
+    return (await response.json()).map(fromServer) as Message[];
+  };
+
+  // Messages above the newest page may have been read while the connection was
+  // lost. Only updates ticks: what is shown stays where it is.
+  const refreshOlderTicks = async (oldestLoaded: Message) => {
+    const partnerId = chatUserIdRef.current;
+    const oldestUnread = messagesRef.current.find(
+      (m) => !m.delivery && m.senderId !== partnerId && m.status !== "read",
+    );
+    if (!oldestUnread) return;
+    try {
+      let oldest = oldestLoaded;
+      while (new Date(oldestUnread.timestamp) < new Date(oldest.timestamp)) {
+        const page = await fetchBefore(oldest.id, REFRESH_PAGE_SIZE);
+        if (page.length === 0 || chatUserIdRef.current !== partnerId) return;
+        setMessages((prev) => {
+          const shown = new Set(prev.map((m) => m.id));
+          return mergeMessages(
+            prev,
+            page.filter((m) => shown.has(m.id)),
+          );
+        });
+        oldest = page[0];
+      }
+    } catch (error) {
+      console.error("Error refreshing message status:", error);
+    }
   };
 
   const loadOlderMessages = async () => {
@@ -336,12 +379,7 @@ const Chat = () => {
     isLoadingOlderRef.current = true;
     setIsLoadingOlder(true);
     try {
-      const response = await authFetch(
-        `${API_CONFIG.BASE_URL}/chat/${currentUser.id}/${partnerId}` +
-          `?limit=${PAGE_SIZE}&before=${oldest.id}`,
-      );
-      if (!response.ok) throw new Error(`Status ${response.status}`);
-      const older = (await response.json()).map(fromHistory);
+      const older = await fetchBefore(oldest.id, PAGE_SIZE);
       if (chatUserIdRef.current !== partnerId) return;
 
       const viewport = viewportRef.current;
@@ -432,8 +470,16 @@ const Chat = () => {
     ) {
       markAsRead();
     }
-    setMessages((prev) => mergeMessages(prev, [message]));
+    setMessages((prev) =>
+      mergeMessages(prev, [withReceipts(message, message.id)]),
+    );
   };
+
+  const handleDelivered = (receipt: ReceiptEvent) =>
+    setMessages((prev) => applyReceipt(prev, receipt, "delivered"));
+
+  const handleRead = (receipt: ReceiptEvent) =>
+    setMessages((prev) => applyReceipt(prev, receipt, "read"));
 
   const handleTyping = (data: { userId: string; userName: string }) => {
     if (data.userId === chatUser?.id) {
@@ -697,32 +743,45 @@ const Chat = () => {
         >
           <div
             className={cn(
-              "max-w-[85%] overflow-hidden rounded-2xl sm:max-w-[70%]",
-              own
-                ? "bg-primary text-primary-foreground"
-                : "border bg-card text-card-foreground",
-              // The last bubble of a group points to its sender
-              endsGroup && (own ? "rounded-br-md" : "rounded-bl-md"),
-              message.type === "image" && "p-1",
-              message.delivery === "sending" && "opacity-70",
+              "flex w-full items-end gap-1",
+              own ? "justify-end" : "justify-start",
             )}
           >
-            {message.type === "image" ? (
-              <ChatImage
-                imageUrl={message.imageUrl || message.content}
-                caption={message.caption}
-              />
-            ) : message.type === "voice" ? (
-              <VoiceMessage
-                audioUrl={message.audioUrl || message.content}
-                duration={message.duration || 0}
-                isOwn={own}
-              />
-            ) : (
-              <p className="whitespace-pre-wrap break-words px-3.5 py-2 text-[15px] leading-snug">
-                {message.content}
-              </p>
-            )}
+            <div
+              className={cn(
+                "max-w-[85%] overflow-hidden rounded-2xl sm:max-w-[70%]",
+                own
+                  ? "bg-primary text-primary-foreground"
+                  : "border bg-card text-card-foreground",
+                // The last bubble of a group points to its sender
+                endsGroup && (own ? "rounded-br-md" : "rounded-bl-md"),
+                message.type === "image" && "p-1",
+                message.delivery === "sending" && "opacity-70",
+              )}
+            >
+              {message.type === "image" ? (
+                <ChatImage
+                  imageUrl={message.imageUrl || message.content}
+                  caption={message.caption}
+                />
+              ) : message.type === "voice" ? (
+                <VoiceMessage
+                  audioUrl={message.audioUrl || message.content}
+                  duration={message.duration || 0}
+                  isOwn={own}
+                />
+              ) : (
+                <p className="whitespace-pre-wrap break-words px-3.5 py-2 text-[15px] leading-snug">
+                  {message.content}
+                </p>
+              )}
+            </div>
+            {own &&
+              (message.delivery ? (
+                <span className="w-4 shrink-0" /> // Room for the ticks
+              ) : (
+                <MessageTicks status={message.status} />
+              ))}
           </div>
 
           {message.delivery === "sending" && (

@@ -9,5 +9,6 @@ export const updateProfileSchema = z
       .max(30, "Username cannot exceed 30 characters")
       .optional(),
     gender: z.enum(["male", "female", "other", "prefer-not-to-say"]).optional(),
+    readReceipts: z.boolean().optional(),
   })
   .strict();

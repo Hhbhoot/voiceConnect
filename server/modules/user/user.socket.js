@@ -1,3 +1,4 @@
+import { recordDelivered } from "../chat/receipts.service.js";
 import { addSocket, removeSocket, syncPresence } from "../shared/presence.js";
 
 export default (io, socket) => {
@@ -8,6 +9,10 @@ export default (io, socket) => {
     addSocket(socket.userId, socket.id);
     console.log(`📝 User joined: ${socket.username}`);
     syncPresence(io, socket.userId);
+    // Messages sent while the user was away reach them now
+    recordDelivered(io, socket.userId).catch((error) =>
+      console.error("Record delivered error:", error),
+    );
   });
 
   // Whether the user can see the app in this tab

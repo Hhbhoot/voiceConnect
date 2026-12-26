@@ -1,10 +1,13 @@
 import { API_CONFIG } from "@/config/env";
+import type { MessageStatus } from "@/lib/messages";
 import { authFetch, authService, type User } from "./auth";
 
 export interface Conversation {
   _id: string; // The other person's id
   user: User;
   lastMessage: {
+    _id: string;
+    status?: MessageStatus;
     content: string;
     createdAt: string;
     sender: string; // User id
@@ -27,16 +30,6 @@ class ChatService {
     }
 
     return response.json();
-  }
-
-  async markAsRead(partnerId: string) {
-    const user = authService.getCurrentUser();
-    if (!user) return;
-
-    await authFetch(
-      `${API_CONFIG.BASE_URL}/chat/${user.id}/${partnerId}/read`,
-      { method: "POST" },
-    );
   }
 }
 

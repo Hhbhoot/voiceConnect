@@ -2,6 +2,7 @@ import Message from "./message.model.js";
 import User from "../user/user.model.js";
 import Block from "../block/block.model.js";
 import { notifyDevices } from "../push/push.service.js";
+import { recordDelivered, recordRead } from "./receipts.service.js";
 import { allSocketsRoomId, chatRoomId, isValidId } from "../shared/validate.js";
 
 const DAY = 24 * 60 * 60;
@@ -76,6 +77,7 @@ const toMessageEvent = (message, senderName) => ({
   content: message.content,
   timestamp: message.createdAt,
   type: message.type,
+  status: message.status,
   imageUrl: message.type === "image" ? message.attachment?.url : undefined,
   caption: message.type === "image" ? message.attachment?.caption : undefined,
   audioUrl: message.type === "voice" ? message.attachment?.url : undefined,
@@ -92,29 +94,7 @@ export default (io, socket) => {
       const roomId = chatRoomId(userId, chatPartnerId);
       socket.join(roomId);
 
-      // Mark messages as delivered. Nothing is recorded when the user
-      // blocked the sender. When the sender blocked the user, it is kept in
-      // hiddenStatus, so the sender keeps seeing "sent", also after unblocking.
-      const { byUser, byPartner } = await Block.between(userId, chatPartnerId);
-      const undelivered = {
-        sender: chatPartnerId,
-        recipient: userId,
-        status: "sent",
-        hiddenStatus: { $exists: false },
-        hiddenFor: { $ne: userId },
-      };
-      if (byPartner && !byUser) {
-        await Message.updateMany(undelivered, {
-          $set: { hiddenStatus: "delivered" },
-        });
-      } else if (!byUser) {
-        await Message.updateMany(undelivered, {
-          $set: {
-            status: "delivered",
-            deliveredAt: new Date(),
-          },
-        });
-      }
+      await recordDelivered(io, userId, chatPartnerId.toLowerCase());
 
       // Send existing messages for this chat
       const existingMessages = await Message.getConversation(
@@ -122,7 +102,10 @@ export default (io, socket) => {
         chatPartnerId,
         { limit: 50 },
       );
-      socket.emit("chat-history", existingMessages.reverse());
+      socket.emit(
+        "chat-history",
+        existingMessages.reverse().map((m) => m.toJSONFor(userId)),
+      );
     } catch (error) {
       console.error("Join chat error:", error);
     }
@@ -250,41 +233,23 @@ export default (io, socket) => {
     relayTyping("stop-typing", data?.recipientId, { userId: socket.userId }),
   );
 
-  // Mark messages as read
+  // The app received a message of this sender
+  socket.on("message-received", async (data) => {
+    try {
+      const senderId = data?.senderId;
+      if (!isValidId(senderId)) return;
+      await recordDelivered(io, socket.userId, senderId.toLowerCase());
+    } catch (error) {
+      console.error("Message received error:", error);
+    }
+  });
+
+  // Mark messages as read. Users can only do so with messages sent to them.
   socket.on("mark-messages-read", async (data) => {
     try {
-      const { senderId } = data;
+      const senderId = data?.senderId;
       if (!isValidId(senderId)) return;
-      // Users can only mark messages sent to themselves as read
-      const recipientId = socket.userId;
-
-      // Reading the chat of someone you blocked is not recorded. When the
-      // sender blocked the reader, only the reader sees it as read.
-      const { byUser, byPartner } = await Block.between(recipientId, senderId);
-      if (byUser) return;
-
-      // Mark messages as read in database
-      await Message.markConversationAsRead(recipientId, senderId, {
-        blockedBySender: byPartner,
-      });
-
-      // Notify both users that messages have been read
-      // SenderId here is the one who SENT the messages (the partner), so we notify them that their messages were read
-      // RecipientId here is the one who READ the messages (us), so we notify us to clear unread count
-
-      // Notify the user who read the messages (to clear unread count in other tabs/devices)
-      io.to(recipientId).emit("messages-read", {
-        conversationId: senderId, // For the reader, the conversation ID is the sender's ID
-        userId: recipientId,
-      });
-
-      // Notify the user who sent the messages (to show blue ticks/read status),
-      // unless they blocked the reader
-      if (byPartner) return;
-      io.to(senderId).emit("messages-read", {
-        conversationId: recipientId, // For the sender, the conversation ID is the reader's ID
-        userId: recipientId,
-      });
+      await recordRead(io, socket.userId, senderId.toLowerCase());
     } catch (error) {
       console.error("Mark messages as read error:", error);
     }

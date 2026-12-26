@@ -4,7 +4,8 @@ import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/components/ui/use-toast";
 import { useSocket } from "@/contexts/SocketContext";
 import { useLoadConversations } from "@/hooks/use-load-conversations";
-import type { Message } from "@/lib/messages";
+import type { Message, ReceiptEvent } from "@/lib/messages";
+import { rememberReceipt } from "@/lib/receipts";
 import { authService } from "@/services/auth";
 import { notificationService } from "@/services/notifications";
 
@@ -76,6 +77,20 @@ export const ChatNotificationProvider: React.FC<{
     if (isConnected) loadUnread();
   }, [isConnected]);
 
+  useEffect(() => {
+    if (!socket) return;
+    const handleDelivered = (receipt: ReceiptEvent) =>
+      rememberReceipt(receipt, "delivered");
+    const handleRead = (receipt: ReceiptEvent) =>
+      rememberReceipt(receipt, "read");
+    socket.on("messages-delivered", handleDelivered);
+    socket.on("messages-read", handleRead);
+    return () => {
+      socket.off("messages-delivered", handleDelivered);
+      socket.off("messages-read", handleRead);
+    };
+  }, [socket]);
+
   // Unread messages of blocked people do not count
   useEffect(() => {
     if (!socket) return;
@@ -92,6 +107,7 @@ export const ChatNotificationProvider: React.FC<{
       const { senderId, senderName } = message;
       const user = authService.getCurrentUser();
       if (!user || senderId === user.id) return;
+      socket.emit("message-received", { senderId }); // Now "delivered"
 
       const isVisible = document.visibilityState === "visible";
       if (isVisible && openChatUserId === senderId) return; // Being read now
@@ -125,8 +141,12 @@ export const ChatNotificationProvider: React.FC<{
       }
     };
 
-    const handleRead = (data: { conversationId: string; userId: string }) => {
+    const handleRead = (data: ReceiptEvent) => {
       if (data.userId !== authService.getCurrentUser()?.id) return;
+      if (data.hasNewer) {
+        loadUnread();
+        return;
+      }
       setUnread((prev) => ({ ...prev, [data.conversationId]: 0 }));
     };
 

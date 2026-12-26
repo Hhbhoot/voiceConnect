@@ -12,6 +12,7 @@ import {
 const toProfile = (user) => ({
   ...user.toPublicJSON(),
   email: user.email,
+  readReceipts: user.preferences.readReceipts,
 });
 
 export const getProfile = (req, res) => {
@@ -20,10 +21,15 @@ export const getProfile = (req, res) => {
 
 export const updateProfile = async (req, res) => {
   try {
-    const changes = updateProfileSchema.parse(req.body);
+    const { readReceipts, ...changes } = updateProfileSchema.parse(req.body);
     Object.assign(req.user, changes);
+    if (readReceipts !== undefined) {
+      req.user.preferences.readReceipts = readReceipts;
+    }
+    const isNameChanged = req.user.isModified("username");
     await req.user.save();
-    announceProfile(req.app.get("io"), req.user);
+    // Others are not told about any other change
+    if (isNameChanged) announceProfile(req.app.get("io"), req.user);
     res.json(toProfile(req.user));
   } catch (error) {
     if (error instanceof ZodError) {

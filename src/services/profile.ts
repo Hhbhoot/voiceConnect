@@ -4,6 +4,7 @@ import { getDeviceId } from "./push";
 
 export interface Profile extends User {
   email: string;
+  readReceipts?: boolean; // Missing if the server is older than this app
 }
 
 const API_URL = `${API_CONFIG.BASE_URL}/users/me`;
@@ -30,7 +31,10 @@ const remember = (profile: Profile) => {
 export const profileService = {
   get: (): Promise<Profile> => request(API_URL).then(remember),
 
-  update: (changes: { username?: string }): Promise<Profile> =>
+  update: (changes: {
+    username?: string;
+    readReceipts?: boolean;
+  }): Promise<Profile> =>
     request(API_URL, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
