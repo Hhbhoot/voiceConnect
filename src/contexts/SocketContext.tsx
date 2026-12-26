@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import { socketService } from "@/services/socket";
 import { authService, type User } from "@/services/auth";
+import { outbox } from "@/services/outbox";
 import { enablePush } from "@/services/push";
 import { getSettings } from "@/services/settings";
 import { Socket } from "socket.io-client";
@@ -49,10 +50,13 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
 
     const newSocket = socketService.connect(user);
 
+    outbox.open(user.id);
+
     // Handle connection events
     newSocket.on("connect", () => {
       setIsConnected(true);
       setIsConnecting(false);
+      outbox.connected();
 
       // Refreshes the subscription; the dashboard asks for the permission
       if (getSettings().notifications) enablePush();

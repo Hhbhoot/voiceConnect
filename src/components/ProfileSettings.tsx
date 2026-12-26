@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, Loader2, LogOut } from "lucide-react";
 import PasswordInput from "@/components/PasswordInput";
+import SignOutTrigger from "@/components/SignOutTrigger";
 import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,7 +16,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
 import { useCurrentUser } from "@/hooks/use-current-user";
-import { useSignOut } from "@/hooks/use-sign-out";
 import { describeError } from "@/lib/errors";
 import { toSquareJpeg } from "@/lib/image";
 import { profileService } from "@/services/profile";
@@ -136,7 +136,6 @@ const ChangePasswordDialog = ({
 // Photo, name, email and password of the signed-in person
 const ProfileSettings = () => {
   const user = useCurrentUser();
-  const signOut = useSignOut();
   const { toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState<string>();
@@ -325,10 +324,12 @@ const ProfileSettings = () => {
         </div>
 
         <div className="p-4">
-          <Button variant="outline" onClick={signOut}>
-            <LogOut />
-            Sign out
-          </Button>
+          <SignOutTrigger>
+            <Button variant="outline">
+              <LogOut />
+              Sign out
+            </Button>
+          </SignOutTrigger>
         </div>
       </div>
       <ChangePasswordDialog

@@ -25,6 +25,12 @@ const VoiceMessage = ({ audioUrl, duration, isOwn }: VoiceMessageProps) => {
     if (audioRef.current) audioRef.current.playbackRate = rate;
   }, [rate]);
 
+  // The recording was uploaded: the browser stops playing the local one
+  useEffect(() => {
+    setIsPlaying(false);
+    setCurrentTime(0);
+  }, [audioUrl]);
+
   const togglePlay = () => {
     const audio = audioRef.current;
     if (!audio) return;

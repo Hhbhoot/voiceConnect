@@ -10,15 +10,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { ImagePlus, Loader2, X } from "lucide-react";
-import { API_CONFIG } from "@/config/env";
+import { ImagePlus, X } from "lucide-react";
 import { useToast } from "@/components/ui/use-toast";
-import { authFetch } from "@/services/auth";
 
 interface ImageUploadProps {
   isOpen: boolean;
   onClose: () => void;
-  onImageSend: (imageUrl: string, publicId: string, caption?: string) => void;
+  onImageSend: (photo: File, caption?: string) => void;
 }
 
 const ImageUpload: React.FC<ImageUploadProps> = ({
@@ -29,30 +27,31 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [caption, setCaption] = useState("");
-  const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const pickRef = useRef(0); // Increased when another photo is chosen or none
   const { toast } = useToast();
 
   const resetState = () => {
+    pickRef.current += 1;
     setSelectedFile(null);
     setPreviewUrl(null);
     setCaption("");
-    setIsUploading(false);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
   };
+
+  useEffect(() => {
+    if (previewUrl) return () => URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
 
   // Also when the chat closes this window
   useEffect(() => {
     if (!isOpen) resetState();
   }, [isOpen]);
 
-  const handleClose = () => {
-    if (!isUploading) onClose();
-  };
-
-  const processFile = (file: File) => {
+  const processFile = async (file: File) => {
+    const pick = ++pickRef.current;
     // Validate file type
     if (!file.type.startsWith("image/")) {
       toast({
@@ -73,14 +72,23 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
       return;
     }
 
-    setSelectedFile(file);
-
-    // Create preview
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      setPreviewUrl(e.target?.result as string);
-    };
-    reader.readAsDataURL(file);
+    // Sending may have to wait. Keep a copy, as the file may be changed or
+    // deleted until then.
+    try {
+      const copy = new File([await file.arrayBuffer()], file.name, {
+        type: file.type,
+      });
+      if (pick !== pickRef.current) return;
+      setSelectedFile(copy);
+      setPreviewUrl(URL.createObjectURL(copy));
+    } catch (error) {
+      console.error("Error reading photo:", error);
+      toast({
+        title: "This photo could not be opened",
+        description: "Please choose it again.",
+        variant: "destructive",
+      });
+    }
   };
 
   const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -90,46 +98,10 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
     }
   };
 
-  const handleUpload = async () => {
+  const handleSend = () => {
     if (!selectedFile) return;
-
-    setIsUploading(true);
-
-    try {
-      const formData = new FormData();
-      formData.append("image", selectedFile);
-      const response = await authFetch(`${API_CONFIG.BASE_URL}/upload/image`, {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!response.ok) {
-        throw new Error("Upload failed");
-      }
-
-      const result = await response.json();
-      if (result.success) {
-        // Send the image message
-        onImageSend(
-          result.imageUrl,
-          result.publicId,
-          caption.trim() || undefined,
-        );
-
-        onClose();
-      } else {
-        throw new Error(result.error || "Upload failed");
-      }
-    } catch (error) {
-      console.error("Upload error:", error);
-      toast({
-        title: "Photo not sent",
-        description: "It could not be uploaded. Please try again.",
-        variant: "destructive",
-      });
-    } finally {
-      setIsUploading(false);
-    }
+    onImageSend(selectedFile, caption.trim() || undefined);
+    onClose();
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -150,7 +122,7 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={handleClose}>
+    <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Send a photo</DialogTitle>
@@ -199,7 +171,6 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
                 aria-label="Remove photo"
                 className="absolute right-2 top-2 h-8 w-8 rounded-full"
                 onClick={resetState}
-                disabled={isUploading}
               >
                 <X />
               </Button>
@@ -213,21 +184,13 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
                 className="resize-none"
                 rows={2}
                 maxLength={500}
-                disabled={isUploading}
               />
             </div>
             <DialogFooter className="gap-2 sm:space-x-0">
-              <Button
-                variant="outline"
-                onClick={handleClose}
-                disabled={isUploading}
-              >
+              <Button variant="outline" onClick={onClose}>
                 Cancel
               </Button>
-              <Button onClick={handleUpload} disabled={isUploading}>
-                {isUploading && <Loader2 className="animate-spin" />}
-                {isUploading ? "Sending..." : "Send"}
-              </Button>
+              <Button onClick={handleSend}>Send</Button>
             </DialogFooter>
           </div>
         )}

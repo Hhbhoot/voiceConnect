@@ -4,6 +4,7 @@ import {
   applyLatestPage,
   applyReceipt,
   mergeMessages,
+  withUnsent,
   type Message,
 } from "./messages";
 
@@ -33,7 +34,7 @@ describe("mergeMessages", () => {
       clientId: "c1",
       delivery: "sending",
     });
-    const merged = mergeMessages([pending], [message(1, { clientId: "c1" })]);
+    const merged = withUnsent([message(1, { clientId: "c1" })], [pending]);
     expect(merged).toHaveLength(1);
     expect(merged[0].id).toBe("m1");
     expect(merged[0].delivery).toBeUndefined();
@@ -45,13 +46,9 @@ describe("mergeMessages", () => {
     expect(mergeMessages([mine], [theirs])).toHaveLength(2);
   });
 
-  it("keeps unconfirmed messages last, even if the clock is wrong", () => {
+  it("adds unconfirmed messages last, even if the clock is wrong", () => {
     const failed = message(0, { id: "c1", delivery: "failed" });
-    expect(ids(mergeMessages([failed], range(1, 3)))).toEqual([
-      "m1",
-      "m2",
-      "c1",
-    ]);
+    expect(ids(withUnsent(range(1, 3), [failed]))).toEqual(["m1", "m2", "c1"]);
   });
 });
 
@@ -62,14 +59,20 @@ describe("applyLatestPage", () => {
   });
 
   it("drops old messages instead of hiding a gap", () => {
-    const failed = message(5, { id: "c1", delivery: "failed" });
-    const merged = applyLatestPage(
-      [...range(0, 10), failed],
-      range(100, 100 + PAGE_SIZE),
-    );
-    expect(merged[0].id).toBe("m100");
-    expect(merged.at(-1)?.id).toBe("c1");
-    expect(merged).toHaveLength(PAGE_SIZE + 1);
+    const merged = applyLatestPage(range(0, 10), range(100, 100 + PAGE_SIZE));
+    expect(ids(merged)).toEqual(ids(range(100, 100 + PAGE_SIZE)));
+  });
+
+  it("notices a gap if an own message was just confirmed", () => {
+    const latest = range(100, 100 + PAGE_SIZE);
+    const merged = applyLatestPage([...range(0, 10), latest.at(-1)!], latest);
+    expect(ids(merged)).toEqual(ids(latest));
+  });
+
+  it("keeps a message that is newer than the page", () => {
+    const latest = range(100, 100 + PAGE_SIZE);
+    const merged = applyLatestPage([message(200)], latest);
+    expect(merged.at(-1)?.id).toBe("m200");
   });
 });
 

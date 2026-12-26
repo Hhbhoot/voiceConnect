@@ -8,6 +8,7 @@ import type { Message, ReceiptEvent } from "@/lib/messages";
 import { rememberReceipt } from "@/lib/receipts";
 import { authService } from "@/services/auth";
 import { notificationService } from "@/services/notifications";
+import { outbox } from "@/services/outbox";
 
 interface ChatNotificationContextType {
   unreadCount: number;
@@ -157,6 +158,29 @@ export const ChatNotificationProvider: React.FC<{
       socket.off("messages-read", handleRead);
     };
   }, [socket, openChatUserId, isOnMessages, navigate, toast]);
+
+  // The chat itself also shows this
+  useEffect(
+    () =>
+      outbox.onFailed(({ recipient, error }) => {
+        if (openChatUserId === recipient.id) return;
+        toast({
+          variant: "destructive",
+          title: `Message to ${recipient.username} not sent`,
+          description: error,
+          action:
+            window.location.pathname === "/call" ? undefined : (
+              <ToastAction
+                altText="Open chat"
+                onClick={() => navigate(`/chat?user=${recipient.id}`)}
+              >
+                Open
+              </ToastAction>
+            ),
+        });
+      }),
+    [openChatUserId, navigate, toast],
+  );
 
   // The user is reading this chat: their old notifications are done
   useEffect(() => {

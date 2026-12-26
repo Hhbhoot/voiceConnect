@@ -10,9 +10,9 @@ import { Link, Outlet, useLocation } from "react-router-dom";
 import ConnectionBanner from "@/components/ConnectionBanner";
 import IconButton from "@/components/IconButton";
 import Logo from "@/components/Logo";
+import SignOutTrigger from "@/components/SignOutTrigger";
 import UserAvatar from "@/components/UserAvatar";
 import { useChatNotifications } from "@/contexts/ChatNotificationContext";
-import { useSignOut } from "@/hooks/use-sign-out";
 import { cn } from "@/lib/utils";
 import { useCurrentUser } from "@/hooks/use-current-user";
 
@@ -54,7 +54,6 @@ const UnreadBadge = ({ className }: { className?: string }) => {
 // Frame of every page after signing in
 const AppLayout = () => {
   const { pathname } = useLocation();
-  const signOut = useSignOut();
   const user = useCurrentUser();
   const isCurrent = (item: NavItem) => item.paths.includes(pathname);
 
@@ -87,13 +86,14 @@ const AppLayout = () => {
           <span className="min-w-0 flex-1 truncate text-sm font-medium">
             {user?.username}
           </span>
-          <IconButton
-            label="Sign out"
-            onClick={signOut}
-            className="h-8 w-8 text-muted-foreground"
-          >
-            <LogOut />
-          </IconButton>
+          <SignOutTrigger>
+            <IconButton
+              label="Sign out"
+              className="h-8 w-8 text-muted-foreground"
+            >
+              <LogOut />
+            </IconButton>
+          </SignOutTrigger>
         </div>
       </aside>
 
