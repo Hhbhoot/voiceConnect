@@ -1,4 +1,10 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { socketService } from "@/services/socket";
 import { authService, type User } from "@/services/auth";
 import { enablePush } from "@/services/push";
@@ -30,6 +36,7 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
   const [socket, setSocket] = useState<Socket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
+  const userIdRef = useRef<string>(); // Signed in in this tab
 
   const connectSocket = (user: User) => {
     // Prevent multiple connections for the same user
@@ -38,6 +45,7 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
     }
 
     setIsConnecting(true);
+    userIdRef.current = user.id;
 
     const newSocket = socketService.connect(user);
 
@@ -69,6 +77,7 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
   };
 
   const disconnectSocket = () => {
+    userIdRef.current = undefined;
     if (socket) {
       socket.disconnect();
       socketService.disconnect();
@@ -100,6 +109,12 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
   useEffect(() => {
     const handleUserLogin = () => {
       const user = authService.getCurrentUser();
+      // Signed out in another tab, and maybe in as someone else. This tab must
+      // not go on as the previous user.
+      if (userIdRef.current && userIdRef.current !== user?.id) {
+        window.location.assign("/");
+        return;
+      }
       if (user && !socket && !isConnecting) {
         connectSocket(user);
       }
