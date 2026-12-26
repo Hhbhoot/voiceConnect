@@ -14,7 +14,7 @@ import {
   waitForEvent,
 } from "./helpers.js";
 
-const cloudinary = { uploads: [], deleted: [], fail: false };
+const cloudinary = { uploads: [], deleted: [], fail: 0 };
 let fake, alice, bob;
 let count = 0;
 
@@ -43,8 +43,11 @@ const listed = async (viewer, id) =>
 before(async () => {
   fake = http.createServer(async (req, res) => {
     const body = Buffer.concat(await req.toArray()).toString("latin1");
-    if (req.url.endsWith("/image/upload")) {
-      if (cloudinary.fail) return res.writeHead(500).end("{}");
+    if (req.url.endsWith("/upload")) {
+      if (cloudinary.fail) {
+        const error = { message: "Invalid image file" };
+        return res.writeHead(cloudinary.fail).end(JSON.stringify({ error }));
+      }
       count += 1;
       const id = `voiceconnect/avatars/photo${count}`;
       cloudinary.uploads.push({
@@ -181,11 +184,37 @@ test("only real photos are accepted, and failures are explained", async () => {
   assert.match((await tooBig.json()).error, /5 MB/);
   assert.equal(cloudinary.uploads.length, before);
 
-  cloudinary.fail = true;
+  cloudinary.fail = 500;
   const failed = await upload(alice, "jpeg data");
-  cloudinary.fail = false;
+  cloudinary.fail = 0;
   assert.equal(failed.status, 500);
   assert.match((await failed.json()).error, /could not be uploaded/);
+});
+
+test("chat uploads tell bad files from temporary problems", async () => {
+  const send = async (kind, file, type) => {
+    const form = new FormData();
+    form.append(kind, new Blob([file], { type }), "file");
+    const response = await fetch(`${getBaseUrl()}/api/upload/${kind}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${alice.token}` },
+      body: form,
+    });
+    return response.status;
+  };
+  const megabytes = (n) => Buffer.alloc(n * 1024 * 1024 + 1);
+
+  assert.equal(await send("image", "jpeg data", "image/jpeg"), 200);
+  assert.equal(await send("audio", "webm data", "audio/webm"), 200);
+  assert.equal(await send("image", "text", "text/plain"), 400);
+  assert.equal(await send("audio", "text", "text/plain"), 400);
+  assert.equal(await send("image", megabytes(5), "image/jpeg"), 400);
+  assert.equal(await send("audio", megabytes(10), "audio/webm"), 400);
+  cloudinary.fail = 400;
+  assert.equal(await send("image", "not a photo", "image/jpeg"), 400);
+  cloudinary.fail = 500;
+  assert.equal(await send("image", "jpeg data", "image/jpeg"), 500);
+  cloudinary.fail = 0;
 });
 
 test("changing the password signs out the other devices only", async () => {

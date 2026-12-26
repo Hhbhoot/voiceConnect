@@ -27,37 +27,37 @@ const storage = multer.diskStorage({
   },
 });
 
-const fileFilter = (req, file, cb) => {
-  // Allow only image files
-  if (file.mimetype.startsWith("image/")) {
-    cb(null, true);
-  } else {
-    cb(new Error("Only image files are allowed!"), false);
-  }
-};
+// Files of another type are left out, so the handlers answer that there is none
+const only = (type) => (req, file, cb) =>
+  cb(null, file.mimetype.startsWith(`${type}/`));
 
-export const uploadImage = multer({
+// Answers "bad request" for a file that is too large. The app tries again after
+// a server error, which would be no use here.
+const single = (upload, field) => (req, res, next) =>
+  upload.single(field)(req, res, (error) =>
+    error instanceof multer.MulterError
+      ? res.status(400).json({ error: error.message })
+      : next(error),
+  );
+
+const imageUploader = multer({
   storage: storage,
-  fileFilter: fileFilter,
+  fileFilter: only("image"),
   limits: {
     fileSize: 5 * 1024 * 1024, // 5MB limit
   },
 });
 
-export const uploadAudio = multer({
+const audioUploader = multer({
   storage: storage,
-  fileFilter: (req, file, cb) => {
-    // Allow only audio files
-    if (file.mimetype.startsWith("audio/")) {
-      cb(null, true);
-    } else {
-      cb(new Error("Only audio files are allowed!"), false);
-    }
-  },
+  fileFilter: only("audio"),
   limits: {
     fileSize: 10 * 1024 * 1024, // 10MB limit for audio
   },
 });
+
+export const uploadImage = single(imageUploader, "image");
+export const uploadAudio = single(audioUploader, "audio");
 
 // Profile photos: the app sends a square JPEG, but other common formats are
 // accepted too. No SVG: it can contain scripts.

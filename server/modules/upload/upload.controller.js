@@ -1,4 +1,8 @@
 import { uploadImage, uploadAudio } from "../../service/cloudinary.service.js";
+
+// Cloudinary answers 400 if it cannot read the file: trying again is no use
+const statusOf = (error) => (error?.http_code === 400 ? 400 : 500);
+
 export const uploadImageHandler = async (req, res) => {
   try {
     if (!req.file) {
@@ -17,7 +21,7 @@ export const uploadImageHandler = async (req, res) => {
     });
   } catch (error) {
     console.error("Image upload error:", error);
-    res.status(500).json({ error: "Failed to upload image" });
+    res.status(statusOf(error)).json({ error: "Failed to upload image" });
   }
 };
 
@@ -40,6 +44,6 @@ export const uploadAudioHandler = async (req, res) => {
     });
   } catch (error) {
     console.error("Audio upload error:", error);
-    res.status(500).json({ error: "Failed to upload audio" });
+    res.status(statusOf(error)).json({ error: "Failed to upload audio" });
   }
 };

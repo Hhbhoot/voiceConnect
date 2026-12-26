@@ -8,13 +8,13 @@ const router = express.Router();
 router.post(
   "/image",
   verifyToken,
-  uploadImage.single("image"),
+  uploadImage,
   uploadController.uploadImageHandler,
 );
 router.post(
   "/audio",
   verifyToken,
-  uploadAudio.single("audio"),
+  uploadAudio,
   uploadController.uploadAudioHandler,
 );
 
