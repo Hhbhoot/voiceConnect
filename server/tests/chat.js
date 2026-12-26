@@ -49,7 +49,10 @@ test("the sender is told that a message was saved", async () => {
 
   await wait(200);
   const received = events(bobSocket, "message");
-  assert.deepEqual(received, [reply.message]);
+  // Only the sender may see how far it got
+  const { status, ...forRecipient } = reply.message;
+  assert.equal(status, "sent");
+  assert.deepEqual(received, [forRecipient]);
   const { messages } = await history(bob, alice);
   assert.equal(messages[0].id, reply.message.id);
 });

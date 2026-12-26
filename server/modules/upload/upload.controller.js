@@ -9,7 +9,7 @@ export const uploadImageHandler = async (req, res) => {
       return res.status(400).json({ error: "No image file provided" });
     }
 
-    const result = await uploadImage(req.file);
+    const result = await uploadImage(req.file, req.user.id);
 
     res.json({
       success: true,
@@ -31,7 +31,7 @@ export const uploadAudioHandler = async (req, res) => {
       return res.status(400).json({ error: "No audio file provided" });
     }
 
-    const result = await uploadAudio(req.file);
+    const result = await uploadAudio(req.file, req.user.id);
 
     res.json({
       success: true,

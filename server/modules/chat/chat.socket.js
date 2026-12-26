@@ -1,9 +1,10 @@
-import Message from "./message.model.js";
+import Message, { QUOTED, canSee, visibleTo } from "./message.model.js";
 import User from "../user/user.model.js";
 import Block from "../block/block.model.js";
 import { notifyDevices } from "../push/push.service.js";
 import { recordDelivered, recordRead } from "./receipts.service.js";
-import { allSocketsRoomId, chatRoomId, isValidId } from "../shared/validate.js";
+import { emitMessage, toMessageEvent } from "./message.events.js";
+import { chatRoomId, isValidId } from "../shared/validate.js";
 
 const DAY = 24 * 60 * 60;
 
@@ -46,6 +47,20 @@ const getClientId = ({ clientId }) =>
 const findSaved = (socket, clientId) =>
   clientId ? Message.findOne({ sender: socket.userId, clientId }) : null;
 
+// The message this one replies to. Without it the reply is still sent: the user
+// may have deleted it meanwhile.
+const findQuoted = (socket, recipientId, { replyTo }) =>
+  isValidId(replyTo)
+    ? Message.exists({
+        _id: replyTo,
+        $or: [
+          { sender: socket.userId, recipient: recipientId },
+          { sender: recipientId, recipient: socket.userId },
+        ],
+        ...visibleTo(socket.userId),
+      })
+    : undefined;
+
 // Saves the message, or finds it if this is a retry of one already saved
 const saveMessage = async (socket, recipientId, message, hiddenFor) => {
   const clientId = getClientId(message);
@@ -56,6 +71,7 @@ const saveMessage = async (socket, recipientId, message, hiddenFor) => {
       content: message.content,
       type: message.type || "text",
       attachment: toAttachment(message),
+      replyTo: await findQuoted(socket, recipientId, message),
       clientId,
       hiddenFor,
     });
@@ -67,22 +83,6 @@ const saveMessage = async (socket, recipientId, message, hiddenFor) => {
     return { saved, isNew: false };
   }
 };
-
-const toMessageEvent = (message, senderName) => ({
-  id: message.id,
-  clientId: message.clientId,
-  senderId: message.sender.toString(),
-  senderName,
-  recipientId: message.recipient.toString(),
-  content: message.content,
-  timestamp: message.createdAt,
-  type: message.type,
-  status: message.status,
-  imageUrl: message.type === "image" ? message.attachment?.url : undefined,
-  caption: message.type === "image" ? message.attachment?.caption : undefined,
-  audioUrl: message.type === "voice" ? message.attachment?.url : undefined,
-  duration: message.type === "voice" ? message.attachment?.duration : undefined,
-});
 
 export default (io, socket) => {
   // Join chat
@@ -147,9 +147,10 @@ export default (io, socket) => {
       if (byUser) {
         // A retry of a message that was saved before the block was sent
         const sent = await findSaved(socket, getClientId(message));
+        await sent?.populate(QUOTED);
         return respond(
           sent
-            ? { ok: true, message: toMessageEvent(sent, socket.username) }
+            ? { ok: true, message: toMessageEvent(sent, socket) }
             : {
                 ok: false,
                 error:
@@ -164,25 +165,17 @@ export default (io, socket) => {
         message,
         byPartner ? [recipientId] : [],
       );
-      const messageResponse = toMessageEvent(saved, socket.username);
-      respond({ ok: true, message: messageResponse });
+      // Saved by an earlier attempt, and deleted on another device since
+      if (!canSee(saved, socket.userId)) {
+        return respond({ ok: true, message: null });
+      }
+      await saved.populate(QUOTED);
+      respond({ ok: true, message: toMessageEvent(saved, socket) });
       if (!isNew) return;
 
-      const chatRoom = chatRoomId(socket.userId, recipientId);
-      if (byPartner) {
-        // The recipient blocked the sender, who is not told: everything looks
-        // the same to the sender, and nothing reaches the recipient
-        io.to([chatRoom, socket.userId])
-          .except(allSocketsRoomId(recipientId))
-          .emit("message", messageResponse);
-      } else {
-        // Everyone in the chat room, plus the other tabs and devices of both
-        // users (to update their chat lists)
-        io.to([chatRoom, recipientId, socket.userId]).emit(
-          "message",
-          messageResponse,
-        );
+      emitMessage(io, "message", saved, socket.username, byPartner);
 
+      if (!byPartner) {
         notifyDevices(
           io,
           recipientId,

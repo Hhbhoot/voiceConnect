@@ -1,10 +1,14 @@
 import fs from "fs/promises";
 import cloudinary from "../config/cloudinary.js";
 
-const uploadFile = async (file, resourceType) => {
+// Files in a chat are kept per user: the app tells the server which file belongs
+// to a message, so this is what shows that it is the user's own
+const chatFolder = (userId) => `voiceconnect/chat/${userId}`;
+
+const uploadFile = async (file, resourceType, userId) => {
   try {
     const result = await cloudinary.uploader.upload(file.path, {
-      folder: "voiceconnect",
+      folder: chatFolder(userId),
       resource_type: resourceType,
     });
     return result;
@@ -46,10 +50,23 @@ export const uploadAvatar = async (file) => {
 export const deleteImage = (publicId) =>
   cloudinary.uploader.destroy(publicId, { resource_type: "image" });
 
-export const uploadImage = async (file) => {
-  return uploadFile(file, "image");
+export const uploadImage = async (file, userId) => {
+  return uploadFile(file, "image", userId);
 };
 
-export const uploadAudio = async (file) => {
-  return uploadFile(file, "video"); // Cloudinary treats audio as video
+export const uploadAudio = async (file, userId) => {
+  return uploadFile(file, "video", userId); // Cloudinary treats audio as video
+};
+
+// Deletes the photo or recording of a message this user sent. Files from before
+// there were folders per user stay.
+export const deleteChatFile = async (userId, { type, attachment }) => {
+  const id = attachment?.url?.match(
+    /\/chat\/[0-9a-f]{24}\/([\w-]+)\.\w+$/,
+  )?.[1];
+  if (!id || !attachment.url.includes(`/${chatFolder(userId)}/`)) return;
+  await cloudinary.uploader.destroy(`${chatFolder(userId)}/${id}`, {
+    resource_type: type === "voice" ? "video" : "image",
+    invalidate: true, // Also the copies kept close to users
+  });
 };
