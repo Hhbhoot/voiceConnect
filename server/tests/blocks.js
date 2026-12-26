@@ -434,13 +434,14 @@ test("the blocker never learns that the blocked person read", async () => {
   assert.equal((await conversation(bob, alice)).unreadCount, 0);
 
   // Read receipts work again for new messages
-  await send(aliceSocket, bob, "third");
+  const { id } = (await send(aliceSocket, bob, "third")).message;
   clear(aliceSocket, bobSecond);
   bobSocket.emit("join-chat", { chatPartnerId: alice.id });
   bobSocket.emit("mark-messages-read", { senderId: alice.id });
   assert.deepEqual(await waitForEvent(aliceSocket, "messages-read"), {
     conversationId: bob.id,
     userId: bob.id,
+    messageIds: [id],
   });
   assert.equal((await seenBy(alice, bob, "third")).status, "read");
   assert.deepEqual(await seenBy(alice, bob, "second"), sent);

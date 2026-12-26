@@ -92,6 +92,7 @@ export const ChatNotificationProvider: React.FC<{
       const { senderId, senderName } = message;
       const user = authService.getCurrentUser();
       if (!user || senderId === user.id) return;
+      socket.emit("message-received", { senderId }); // Now "delivered"
 
       const isVisible = document.visibilityState === "visible";
       if (isVisible && openChatUserId === senderId) return; // Being read now

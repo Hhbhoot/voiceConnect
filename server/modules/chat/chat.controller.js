@@ -1,5 +1,6 @@
 import Message from "./message.model.js";
 import Block from "../block/block.model.js";
+import { recordRead } from "./receipts.service.js";
 import { isValidId } from "../shared/validate.js";
 
 const MAX_PAGE_SIZE = 100;
@@ -75,14 +76,7 @@ export const getConversations = async (req, res) => {
 export const markAsRead = async (req, res) => {
   try {
     const { userId, partnerId } = req.params;
-    // Reading the chat of someone you blocked is not recorded. When the
-    // partner blocked the reader, only the reader sees it as read.
-    const { byUser, byPartner } = await Block.between(userId, partnerId);
-    if (!byUser) {
-      await Message.markConversationAsRead(userId, partnerId, {
-        blockedBySender: byPartner,
-      });
-    }
+    await recordRead(req.app.get("io"), userId, partnerId.toLowerCase());
     res.json({ message: "Messages marked as read" });
   } catch (error) {
     console.error("Mark as read error:", error);

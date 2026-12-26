@@ -16,6 +16,7 @@ import EmojiPicker from "@/components/EmojiPicker";
 import EmptyState from "@/components/EmptyState";
 import IconButton from "@/components/IconButton";
 import ImageUpload from "@/components/ImageUpload";
+import MessageTicks from "@/components/MessageTicks";
 import UserAvatar from "@/components/UserAvatar";
 import VoiceMessage from "@/components/VoiceMessage";
 import VoiceRecorder from "@/components/VoiceRecorder";
@@ -41,14 +42,15 @@ import {
   MAX_MESSAGE_LENGTH,
   PAGE_SIZE,
   applyLatestPage,
+  applyReceipt,
   fromHistory,
   mergeMessages,
   type Message,
+  type ReceiptEvent,
 } from "@/lib/messages";
 import { cn, createId } from "@/lib/utils";
 import { authFetch, authService, type User } from "@/services/auth";
 import { blockService } from "@/services/blocks";
-import { chatService } from "@/services/chat";
 
 // How long to wait for the server before a message counts as not sent
 const SEND_TIMEOUT = 10000;
@@ -213,16 +215,8 @@ const Chat = () => {
           chatPartnerId: chatUser.id,
         });
 
-        // Mark messages as read when entering chat
-        socket.emit("mark-messages-read", {
-          senderId: chatUser.id,
-          recipientId: currentUser.id,
-        });
-
-        // Also call the API for persistence
-        chatService
-          .markAsRead(chatUser.id)
-          .catch((err) => console.error("Failed to mark as read:", err));
+        // Not in a background tab: that happens when the user returns to it
+        if (document.visibilityState === "visible") markAsRead();
 
         chatRoomJoinedRef.current = true;
       }
@@ -230,6 +224,8 @@ const Chat = () => {
       // Socket event listeners for chat
       socket.on("message", handleNewMessage);
       socket.on("chat-history", handleChatHistory);
+      socket.on("messages-delivered", handleDelivered);
+      socket.on("messages-read", handleRead);
       socket.on("typing", handleTyping);
       socket.on("stop-typing", handleStopTyping);
       socket.on("user-online", handleUserOnline);
@@ -247,6 +243,8 @@ const Chat = () => {
 
         socket.off("message", handleNewMessage);
         socket.off("chat-history", handleChatHistory);
+        socket.off("messages-delivered", handleDelivered);
+        socket.off("messages-read", handleRead);
         socket.off("typing", handleTyping);
         socket.off("stop-typing", handleStopTyping);
         socket.off("user-online", handleUserOnline);
@@ -434,6 +432,12 @@ const Chat = () => {
     }
     setMessages((prev) => mergeMessages(prev, [message]));
   };
+
+  const handleDelivered = (receipt: ReceiptEvent) =>
+    setMessages((prev) => applyReceipt(prev, receipt, "delivered"));
+
+  const handleRead = (receipt: ReceiptEvent) =>
+    setMessages((prev) => applyReceipt(prev, receipt, "read"));
 
   const handleTyping = (data: { userId: string; userName: string }) => {
     if (data.userId === chatUser?.id) {
@@ -697,31 +701,41 @@ const Chat = () => {
         >
           <div
             className={cn(
-              "max-w-[85%] overflow-hidden rounded-2xl sm:max-w-[70%]",
-              own
-                ? "bg-primary text-primary-foreground"
-                : "border bg-card text-card-foreground",
-              // The last bubble of a group points to its sender
-              endsGroup && (own ? "rounded-br-md" : "rounded-bl-md"),
-              message.type === "image" && "p-1",
-              message.delivery === "sending" && "opacity-70",
+              "flex w-full items-end gap-1",
+              own ? "justify-end" : "justify-start",
             )}
           >
-            {message.type === "image" ? (
-              <ChatImage
-                imageUrl={message.imageUrl || message.content}
-                caption={message.caption}
-              />
-            ) : message.type === "voice" ? (
-              <VoiceMessage
-                audioUrl={message.audioUrl || message.content}
-                duration={message.duration || 0}
-                isOwn={own}
-              />
-            ) : (
-              <p className="whitespace-pre-wrap break-words px-3.5 py-2 text-[15px] leading-snug">
-                {message.content}
-              </p>
+            <div
+              className={cn(
+                "max-w-[85%] overflow-hidden rounded-2xl sm:max-w-[70%]",
+                own
+                  ? "bg-primary text-primary-foreground"
+                  : "border bg-card text-card-foreground",
+                // The last bubble of a group points to its sender
+                endsGroup && (own ? "rounded-br-md" : "rounded-bl-md"),
+                message.type === "image" && "p-1",
+                message.delivery === "sending" && "opacity-70",
+              )}
+            >
+              {message.type === "image" ? (
+                <ChatImage
+                  imageUrl={message.imageUrl || message.content}
+                  caption={message.caption}
+                />
+              ) : message.type === "voice" ? (
+                <VoiceMessage
+                  audioUrl={message.audioUrl || message.content}
+                  duration={message.duration || 0}
+                  isOwn={own}
+                />
+              ) : (
+                <p className="whitespace-pre-wrap break-words px-3.5 py-2 text-[15px] leading-snug">
+                  {message.content}
+                </p>
+              )}
+            </div>
+            {own && !message.delivery && (
+              <MessageTicks status={message.status} />
             )}
           </div>
 
