@@ -17,6 +17,7 @@ import contactRoutes from "./modules/contact/contact.routes.js";
 import { addExistingContacts } from "./modules/contact/contact.migration.js";
 import callRoutes from "./modules/call/call.routes.js";
 import messageRoutes from "./modules/chat/message.routes.js";
+import reportRoutes from "./modules/report/report.routes.js";
 import uploadRoutes from "./modules/upload/upload.routes.js";
 import pushRoutes from "./modules/push/push.routes.js";
 import { getVapidDetails } from "./modules/push/push.service.js";
@@ -78,6 +79,7 @@ app.use("/api/messages", messageRoutes);
 app.use("/api/blocks", blockRoutes);
 app.use("/api/contacts", contactRoutes);
 app.use("/api/calls", callRoutes);
+app.use("/api/reports", reportRoutes);
 app.use("/api/upload", uploadRoutes);
 app.use("/api/push", pushRoutes);
 

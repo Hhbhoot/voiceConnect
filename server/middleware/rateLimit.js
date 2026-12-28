@@ -77,3 +77,10 @@ export const contactRequestLimiter = createLimiter({
   keyGenerator: (req) => req.user.id,
   message: { error: "Too many requests. Please try again in an hour." },
 });
+
+export const reportLimiter = createLimiter({
+  windowMs: 60 * MINUTE,
+  limit: 10,
+  keyGenerator: (req) => req.user.id,
+  message: { error: "Too many reports. Please try again in an hour." },
+});

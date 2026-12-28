@@ -3,7 +3,6 @@ import { flushSync } from "react-dom";
 import {
   ArrowDown,
   ArrowLeft,
-  Ban,
   Check,
   ImagePlus,
   MessageSquare,
@@ -26,21 +25,11 @@ import MessageMenu from "@/components/MessageMenu";
 import MessageQuote from "@/components/MessageQuote";
 import MessageReactions from "@/components/MessageReactions";
 import MessageTicks from "@/components/MessageTicks";
+import { PersonMenu, usePersonDialogs } from "@/components/PersonMenu";
 import UserAvatar from "@/components/UserAvatar";
 import ReactionPicker from "@/components/ReactionPicker";
 import VoiceMessage from "@/components/VoiceMessage";
 import VoiceRecorder from "@/components/VoiceRecorder";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
@@ -105,7 +94,7 @@ const Chat = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { socket, isConnected } = useSocket();
-  const { isBlocked, isSaving, block, unblock } = useBlocks();
+  const { isBlocked, isSaving, unblock } = useBlocks();
 
   // Get chat partner from navigation state
   const { chatUser } = (location.state as { chatUser: User }) || {};
@@ -158,9 +147,12 @@ const Chat = () => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const blockButtonRef = useRef<HTMLButtonElement>(null);
   const unblockButtonRef = useRef<HTMLButtonElement>(null);
-  const savingChangeRef = useRef<"block" | "unblock">(); // Started in this tab
+  const { open: openPersonDialog, dialogs: personDialogs } = usePersonDialogs({
+    hasChat: true,
+    onClosed: (button) => button.focus(),
+  });
+  const isUnblockingRef = useRef(false); // Started in this tab
   const chatUserIdRef = useRef(chatUser?.id);
   chatUserIdRef.current = chatUser?.id;
   // Scroll handling
@@ -513,22 +505,15 @@ const Chat = () => {
   // The button that was pressed is gone or was disabled. Continue from there
   // instead of the top of the page, unless the user has moved on.
   useEffect(() => {
-    const change = savingChangeRef.current;
-    if (isSaving || !change) return;
-    savingChangeRef.current = undefined;
+    if (isSaving || !isUnblockingRef.current) return;
+    isUnblockingRef.current = false;
     if (document.activeElement !== document.body) return;
     if (blocked) unblockButtonRef.current?.focus();
-    else if (change === "unblock") inputRef.current?.focus();
-    else blockButtonRef.current?.focus();
+    else inputRef.current?.focus();
   }, [isSaving, blocked]);
 
-  const blockPartner = () => {
-    savingChangeRef.current = "block";
-    block(chatUser);
-  };
-
   const unblockPartner = () => {
-    savingChangeRef.current = "unblock";
+    isUnblockingRef.current = true;
     unblock(chatUser);
   };
 
@@ -1082,50 +1067,27 @@ const Chat = () => {
                   : "Offline"}
           </p>
         </div>
-        {!blocked && (
-          <div className="flex shrink-0 sm:gap-1">
-            <IconButton
-              label="Voice call"
-              onClick={startVoiceCall}
-              disabled={!isConnected}
-            >
-              <Phone />
-            </IconButton>
-            <IconButton
-              label="Video call"
-              onClick={startVideoCall}
-              disabled={!isConnected}
-            >
-              <Video />
-            </IconButton>
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <IconButton
-                  ref={blockButtonRef}
-                  label={`Block ${partner.username}`}
-                  disabled={isSaving}
-                >
-                  <Ban />
-                </IconButton>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Block {partner.username}?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    They can't message or call you, and they won't be told. You
-                    can unblock them here or in Settings.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={blockPartner}>
-                    Block
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          </div>
-        )}
+        <div className="flex shrink-0 sm:gap-1">
+          {!blocked && (
+            <>
+              <IconButton
+                label="Voice call"
+                onClick={startVoiceCall}
+                disabled={!isConnected}
+              >
+                <Phone />
+              </IconButton>
+              <IconButton
+                label="Video call"
+                onClick={startVideoCall}
+                disabled={!isConnected}
+              >
+                <Video />
+              </IconButton>
+            </>
+          )}
+          <PersonMenu person={partner} onChoose={openPersonDialog} />
+        </div>
       </header>
 
       <div className="relative min-h-0 flex-1">
@@ -1284,6 +1246,7 @@ const Chat = () => {
         </form>
       )}
 
+      {personDialogs}
       <DeleteMessageDialog
         message={deleting}
         isOwn={!!deleting && isOwn(deleting)}

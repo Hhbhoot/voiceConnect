@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Check, RotateCw, X } from "lucide-react";
+import { PersonMenu, usePersonDialogs } from "@/components/PersonMenu";
 import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { useContacts } from "@/contexts/ContactContext";
@@ -48,6 +49,13 @@ const ContactRequests = () => {
   } = useContacts();
   const containerRef = useRef<HTMLDivElement>(null);
   const pressedRef = useRef<HTMLElement | null>(null);
+  const { open, dialogs } = usePersonDialogs({
+    onClosed: (button) => {
+      // If the person was blocked, their request disappears a moment later
+      pressedRef.current = button;
+      (button.isConnected ? button : containerRef.current)?.focus();
+    },
+  });
 
   // The button that was pressed is gone, or was disabled if it failed. Continue
   // from there instead of the top of the page, unless the user has moved on.
@@ -113,6 +121,7 @@ const ContactRequests = () => {
               <X />
               <span className="hidden sm:inline">Decline</span>
             </Button>
+            <PersonMenu person={person} onChoose={open} />
           </div>
         )}
       </Section>
@@ -129,6 +138,7 @@ const ContactRequests = () => {
           </Button>
         )}
       </Section>
+      {dialogs}
     </div>
   );
 };
