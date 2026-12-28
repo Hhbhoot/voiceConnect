@@ -88,3 +88,28 @@ If this wasn't you, use "Forgot password?" on the sign in page right away, and c
         ),
     ),
   });
+
+// Names could otherwise add lines that look like ours
+const onOneLine = (text) => String(text).replace(/\s+/g, " ");
+
+// To the people who run the app. Only text, as it contains what users wrote.
+// Without REPORT_EMAIL, reports are only in the database.
+export const sendReportEmail = async (report) => {
+  const to = process.env.REPORT_EMAIL;
+  if (!to || !isEmailAvailable()) return;
+  await send({
+    to,
+    subject: `VoiceConnect report: ${report.reason}`,
+    text: `Someone reported a person on VoiceConnect.
+
+Reason: ${report.reason}
+Reported person: ${onOneLine(report.reportedName)} (${report.reported})
+Reported by: ${onOneLine(report.reporterName)} (${report.reporter})
+Messages included: ${report.messages.length}
+
+What they wrote:
+${report.details || "Nothing"}
+
+The full report is in the database, in the collection "reports": ${report.id}`,
+  });
+};

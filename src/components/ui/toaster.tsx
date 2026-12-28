@@ -11,12 +11,14 @@ import {
 export function Toaster() {
   const { toasts } = useToast();
 
+  // New for every toast (there is one at a time). Otherwise, one that was closed
+  // under the mouse keeps the next ones from disappearing by themselves.
   return (
-    <ToastProvider>
+    <ToastProvider key={toasts[0]?.id}>
       {toasts.map(function ({ id, title, description, action, ...props }) {
         return (
           <Toast key={id} {...props}>
-            <div className="grid gap-1">
+            <div className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
               {title && <ToastTitle>{title}</ToastTitle>}
               {description && (
                 <ToastDescription>{description}</ToastDescription>

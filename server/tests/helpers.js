@@ -39,6 +39,25 @@ export const signUp = (username, email = `${username}@example.com`) =>
     body: { username, email, password: "secret12", gender: "other" },
   });
 
+// Makes these people contacts of each other
+export const befriend = async (...accounts) => {
+  for (const [i, account] of accounts.entries()) {
+    for (const partner of accounts.slice(i + 1)) {
+      const paths = [
+        [account, partner],
+        [partner, account], // Accepts, as the other one asked first
+      ];
+      for (const [from, to] of paths) {
+        const response = await request(`/api/contacts/${to.user.id}`, {
+          method: "PUT",
+          token: from.token,
+        });
+        assert.equal(response.status, 200);
+      }
+    }
+  }
+};
+
 // Connects with `account`'s token; `claimed` is the identity sent in "join".
 export const connect = async (account, claimed = account.user, device) => {
   const socket = io(base, {

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import http from "node:http";
 import {
+  befriend,
   connect,
   getBaseUrl,
   request,
@@ -81,6 +82,7 @@ before(async () => {
   });
   alice = await (await signUp("alice")).json();
   bob = await (await signUp("bobby")).json();
+  await befriend(alice, bob);
 });
 
 after(async () => {

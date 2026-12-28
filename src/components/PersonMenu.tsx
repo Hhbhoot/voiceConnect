@@ -1,0 +1,138 @@
+import { useRef, useState } from "react";
+import { Ban, Flag, MoreVertical } from "lucide-react";
+import ReportDialog from "@/components/ReportDialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useBlocks } from "@/contexts/BlockContext";
+import type { Person } from "@/services/contacts";
+
+type Action = "block" | "report";
+
+interface PersonMenuProps {
+  person: Person;
+  onChoose: (action: Action, person: Person, button: HTMLElement) => void;
+}
+
+// Block or report someone, see usePersonDialogs
+export const PersonMenu = ({ person, onChoose }: PersonMenuProps) => {
+  const { isBlocked, isSaving } = useBlocks();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  // Passed on once the menu is closed, as it moves the focus back
+  const chosenRef = useRef<Action | null>(null);
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          ref={buttonRef}
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={`More options for ${person.username}`}
+        >
+          <MoreVertical />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={(event) => {
+          const action = chosenRef.current;
+          if (!action || !buttonRef.current) return;
+          chosenRef.current = null;
+          event.preventDefault();
+          onChoose(action, person, buttonRef.current);
+        }}
+      >
+        {!isBlocked(person.id) && (
+          <DropdownMenuItem
+            disabled={isSaving}
+            onSelect={() => (chosenRef.current = "block")}
+          >
+            <Ban className="mr-2 h-4 w-4" />
+            Block
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onSelect={() => (chosenRef.current = "report")}>
+          <Flag className="mr-2 h-4 w-4" />
+          Report
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
+interface Options {
+  hasChat?: boolean; // There may be messages to report
+  // The dialog was closed. `button` may be gone.
+  onClosed: (button: HTMLElement) => void;
+}
+
+// The dialogs of PersonMenu. Separate, as the menu disappears with a request
+// that is taken back, and what the user is writing must not.
+export const usePersonDialogs = ({ hasChat = false, onClosed }: Options) => {
+  const { block } = useBlocks();
+  // The person stays while the dialog fades out
+  const [person, setPerson] = useState<Person | null>(null);
+  const [action, setAction] = useState<Action | null>(null);
+  const buttonRef = useRef<HTMLElement | null>(null);
+  const close = () => setAction(null);
+  const handleClosed = (event: Event) => {
+    event.preventDefault();
+    if (buttonRef.current) onClosed(buttonRef.current);
+  };
+
+  const open: PersonMenuProps["onChoose"] = (action, person, button) => {
+    buttonRef.current = button;
+    setPerson(person);
+    setAction(action);
+  };
+
+  const dialogs = person && (
+    <>
+      <AlertDialog
+        open={action === "block"}
+        onOpenChange={(isOpen) => !isOpen && close()}
+      >
+        <AlertDialogContent onCloseAutoFocus={handleClosed}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Block {person.username}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              They can't message or call you, and they won't be told. You can
+              unblock them in Settings.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => block(person)}>
+              Block
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <ReportDialog
+        person={person}
+        hasChat={hasChat}
+        isOpen={action === "report"}
+        onClose={close}
+        onCloseAutoFocus={handleClosed}
+      />
+    </>
+  );
+
+  return { open, dialogs };
+};

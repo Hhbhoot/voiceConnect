@@ -1,6 +1,7 @@
 import Message, { QUOTED, canSee, visibleTo } from "./message.model.js";
 import User from "../user/user.model.js";
 import Block from "../block/block.model.js";
+import Contact from "../contact/contact.model.js";
 import { notifyDevices } from "../push/push.service.js";
 import { recordDelivered, recordRead } from "./receipts.service.js";
 import { emitMessage, toMessageEvent } from "./message.events.js";
@@ -149,12 +150,12 @@ export default (io, socket) => {
         return respond({ ok: false, error: "This user no longer exists" });
       }
 
-      const { byUser, byPartner } = await Block.between(
-        socket.userId,
-        recipientId,
-      );
-      if (byUser) {
-        // A retry of a message that was saved before the block was sent
+      const [{ byUser, byPartner }, areContacts] = await Promise.all([
+        Block.between(socket.userId, recipientId),
+        Contact.areContacts(socket.userId, recipientId),
+      ]);
+      if (byUser || !areContacts) {
+        // A retry of a message that was saved when it was still possible
         const sent = await findSaved(socket, getClientId(message));
         await sent?.populate(QUOTED);
         return respond(
@@ -162,8 +163,9 @@ export default (io, socket) => {
             ? { ok: true, message: toMessageEvent(sent, socket) }
             : {
                 ok: false,
-                error:
-                  "You blocked this person. Unblock them to send messages.",
+                error: byUser
+                  ? "You blocked this person. Unblock them to send messages."
+                  : "You can write to each other once you are contacts.",
               },
         );
       }
@@ -219,7 +221,7 @@ export default (io, socket) => {
     }
   });
 
-  // Typing indicators, unless one of the two blocked the other
+  // Typing indicators between contacts, unless one of the two blocked the other
   const relayTyping = async (event, recipientId, data) => {
     if (!isValidId(recipientId)) return;
     try {
@@ -228,6 +230,7 @@ export default (io, socket) => {
         recipientId,
       );
       if (byUser || byPartner) return;
+      if (!(await Contact.areContacts(socket.userId, recipientId))) return;
       socket.to(chatRoomId(socket.userId, recipientId)).emit(event, data);
     } catch (error) {
       console.error("Typing indicator error:", error);

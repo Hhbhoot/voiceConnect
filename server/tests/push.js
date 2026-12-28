@@ -7,6 +7,7 @@ import http from "node:http";
 import ece from "http_ece";
 import { generateVAPIDKeys } from "web-push";
 import {
+  befriend,
   connect,
   events,
   request,
@@ -111,6 +112,8 @@ beforeEach(async () => {
   round += 1;
   aliceSocket.received.length = 0;
   bob = await (await signUp(`bobby${round}`)).json();
+  await befriend(alice, bob);
+  aliceSocket.received.length = 0;
 });
 
 after(async () => {
@@ -135,6 +138,7 @@ test("a message reaches every device when the app is closed", async () => {
 
 test("a message comes with the number of unread messages", async () => {
   const carol = await (await signUp(`carol${round}`)).json();
+  await befriend(carol, bob);
   const carolSocket = await connect(carol);
   await carolSocket.timeout(3000).emitWithAck("send-message", {
     recipientId: bob.user.id,
@@ -354,4 +358,20 @@ test("only real push services are accepted", async () => {
   assert.equal((await request("/api/push/key")).status, 401);
   const key = await request("/api/push/key", { token: bob.token });
   assert.deepEqual(await key.json(), { publicKey: vapid.publicKey });
+});
+
+test("a contact request and the answer to it notify", async () => {
+  const carol = await (await signUp(`carol${round}`)).json();
+  const [bobPhone, carolPhone] = [await addDevice(bob), await addDevice(carol)];
+  await befriend(carol, bob);
+  const asked = await waitForPush(bobPhone);
+  assert.equal(asked.title, `carol${round}`);
+  assert.equal(asked.body, "Wants to add you as a contact");
+  assert.equal(asked.url, "/dashboard");
+  assert.equal(asked.unreadCount, undefined);
+  const accepted = await waitForPush(carolPhone);
+  assert.equal(accepted.title, `bobby${round}`);
+  assert.equal(accepted.body, "Accepted your contact request");
+  await wait(150);
+  assert.equal(bobPhone.received.length, 1);
 });

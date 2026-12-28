@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import mongoose from "mongoose";
 import { io } from "socket.io-client";
 import {
+  befriend,
   connect,
   events,
   getDatabaseUrl,
@@ -48,6 +49,7 @@ beforeEach(async () => {
   [alice, bob, carol] = await Promise.all(
     ["alice", "bobby", "carol"].map(create),
   );
+  await befriend(alice, bob, carol);
 });
 afterEach(() => open.forEach((socket) => socket.disconnect()));
 

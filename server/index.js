@@ -13,8 +13,11 @@ import userRoutes from "./modules/user/user.routes.js";
 import chatRoutes from "./modules/chat/chat.routes.js";
 import conversationRoutes from "./modules/chat/conversation.routes.js";
 import blockRoutes from "./modules/block/block.routes.js";
+import contactRoutes from "./modules/contact/contact.routes.js";
+import { addExistingContacts } from "./modules/contact/contact.migration.js";
 import callRoutes from "./modules/call/call.routes.js";
 import messageRoutes from "./modules/chat/message.routes.js";
+import reportRoutes from "./modules/report/report.routes.js";
 import uploadRoutes from "./modules/upload/upload.routes.js";
 import pushRoutes from "./modules/push/push.routes.js";
 import { getVapidDetails } from "./modules/push/push.service.js";
@@ -49,16 +52,13 @@ app.use(
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
+// Without what follows the "?", such as the name someone searches for
+morgan.token("url", (req) => req.originalUrl.split("?")[0]);
 app.use(morgan("dev"));
 // Serve static files (uploaded images)
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 console.log("🚀 Starting VoiceConnect Backend Server...");
-
-// Connect to MongoDB
-connectDatabase()
-  .then(resetPresence)
-  .catch((error) => console.error("Presence reset error:", error));
 
 // Health check endpoint
 app.get("/", (req, res) => {
@@ -77,11 +77,33 @@ app.use("/api/chat", chatRoutes);
 app.use("/api/conversations", conversationRoutes);
 app.use("/api/messages", messageRoutes);
 app.use("/api/blocks", blockRoutes);
+app.use("/api/contacts", contactRoutes);
 app.use("/api/calls", callRoutes);
+app.use("/api/reports", reportRoutes);
 app.use("/api/upload", uploadRoutes);
 app.use("/api/push", pushRoutes);
 
 const PORT = process.env.PORT || 3001;
+
+// Nobody may connect before the contacts are there: their messages would be
+// refused
+await connectDatabase();
+try {
+  await addExistingContacts();
+} catch (error) {
+  console.error("❌ Contacts could not be added:", error);
+  process.exit(1);
+}
+// Once more for chats started on the previous server while it was replaced
+setTimeout(
+  () =>
+    addExistingContacts().catch((error) =>
+      console.error("Contacts could not be added:", error),
+    ),
+  Number(process.env.CONTACTS_RECHECK_MS) || 5 * 60 * 1000,
+).unref();
+resetPresence().catch((error) => console.error("Presence reset error:", error));
+
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`🚀 VoiceConnect Backend Server running on:`);
   console.log(`   - Local:   http://localhost:${PORT}`);

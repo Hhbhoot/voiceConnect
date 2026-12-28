@@ -2,6 +2,7 @@
 import { test, before, beforeEach, afterEach, after } from "node:test";
 import assert from "node:assert/strict";
 import {
+  befriend,
   connect,
   events,
   request,
@@ -45,6 +46,7 @@ beforeEach(async () => {
   };
   users = await Promise.all(["alice", "bobby", "carol"].map(create));
   [alice, bob, carol] = users;
+  await befriend(...users);
 });
 afterEach(() => open.forEach((socket) => socket.disconnect()));
 

@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BlockProvider } from "./contexts/BlockContext";
 import { ChatNotificationProvider } from "./contexts/ChatNotificationContext";
+import { ContactProvider } from "./contexts/ContactContext";
 import { IncomingCallProvider } from "./contexts/IncomingCallContext";
 import { SocketProvider } from "./contexts/SocketContext";
 import Call from "./pages/Call";
@@ -39,61 +40,63 @@ const App = () => (
       <BrowserRouter>
         <SocketProvider>
           <BlockProvider>
-            <IncomingCallProvider>
-              <ChatNotificationProvider>
-                <Routes>
-                  <Route
-                    path="/"
-                    element={
-                      <GuestRoute>
-                        <Login />
-                      </GuestRoute>
-                    }
-                  />
-                  <Route
-                    path="/register"
-                    element={
-                      <GuestRoute>
-                        <Register />
-                      </GuestRoute>
-                    }
-                  />
-                  <Route
-                    path="/forgot-password"
-                    element={
-                      <GuestRoute>
-                        <ForgotPassword />
-                      </GuestRoute>
-                    }
-                  />
-                  <Route path="/reset-password" element={<ResetPassword />} />
-                  <Route
-                    element={
-                      <ProtectedRoute>
-                        <AppLayout />
-                      </ProtectedRoute>
-                    }
-                  >
-                    <Route path="/dashboard" element={<Dashboard />} />
-                    <Route element={<MessagesLayout />}>
-                      <Route path="/messages" element={<NoChatSelected />} />
-                      <Route path="/chat" element={<Chat />} />
+            <ContactProvider>
+              <IncomingCallProvider>
+                <ChatNotificationProvider>
+                  <Routes>
+                    <Route
+                      path="/"
+                      element={
+                        <GuestRoute>
+                          <Login />
+                        </GuestRoute>
+                      }
+                    />
+                    <Route
+                      path="/register"
+                      element={
+                        <GuestRoute>
+                          <Register />
+                        </GuestRoute>
+                      }
+                    />
+                    <Route
+                      path="/forgot-password"
+                      element={
+                        <GuestRoute>
+                          <ForgotPassword />
+                        </GuestRoute>
+                      }
+                    />
+                    <Route path="/reset-password" element={<ResetPassword />} />
+                    <Route
+                      element={
+                        <ProtectedRoute>
+                          <AppLayout />
+                        </ProtectedRoute>
+                      }
+                    >
+                      <Route path="/dashboard" element={<Dashboard />} />
+                      <Route element={<MessagesLayout />}>
+                        <Route path="/messages" element={<NoChatSelected />} />
+                        <Route path="/chat" element={<Chat />} />
+                      </Route>
+                      <Route path="/history" element={<History />} />
+                      <Route path="/settings" element={<Settings />} />
                     </Route>
-                    <Route path="/history" element={<History />} />
-                    <Route path="/settings" element={<Settings />} />
-                  </Route>
-                  <Route
-                    path="/call"
-                    element={
-                      <ProtectedRoute>
-                        <Call />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route path="*" element={<NotFound />} />
-                </Routes>
-              </ChatNotificationProvider>
-            </IncomingCallProvider>
+                    <Route
+                      path="/call"
+                      element={
+                        <ProtectedRoute>
+                          <Call />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route path="*" element={<NotFound />} />
+                  </Routes>
+                </ChatNotificationProvider>
+              </IncomingCallProvider>
+            </ContactProvider>
           </BlockProvider>
         </SocketProvider>
       </BrowserRouter>
