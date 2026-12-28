@@ -1,5 +1,6 @@
 import Call from "./call.model.js";
 import Block from "../block/block.model.js";
+import Contact from "../contact/contact.model.js";
 import User from "../user/user.model.js";
 import { isOnline } from "../shared/presence.js";
 import { notifyDevices } from "../push/push.service.js";
@@ -25,7 +26,8 @@ const reconnectTimeout = () =>
 //                              "hidden"   the recipient blocked the caller: only
 //                                         the caller is in this call, and nobody
 //                                         tells the recipient or the caller
-//                              "refused"  the caller blocked the recipient
+//                              "refused"  the caller blocked the recipient, or
+//                                         they are not contacts
 //   blockedBy                ids of the participants who blocked the other
 //   incoming                 "incoming-call" event, once it can be delivered
 //   pushed                   whether closed devices were asked to ring
@@ -235,14 +237,19 @@ export default (io, socket) => {
     const callerIsBusy = currentCalls.has(userId);
     if (!callerIsBusy) currentCalls.set(userId, call);
 
-    const checked = Block.between(userId, targetUserId).then((blocks) => {
+    let areContacts = false;
+    const checked = Promise.all([
+      Block.between(userId, targetUserId),
+      Contact.areContacts(userId, targetUserId),
+    ]).then(([blocks, isContact]) => {
+      areContacts = isContact;
       if (blocks.byUser) call.blockedBy.add(userId);
       if (blocks.byPartner) call.blockedBy.add(targetUserId);
 
       const isHidden = call.blockedBy.has(targetUserId);
       if (isHidden) record.hiddenFor.push(targetUserId);
 
-      if (call.blockedBy.has(userId)) call.access = "refused";
+      if (call.blockedBy.has(userId) || !areContacts) call.access = "refused";
       else if (callerIsBusy) call.access = "busy";
       else if (isHidden) call.access = "hidden";
       else if (currentCalls.has(targetUserId)) call.access = "busy";
@@ -266,7 +273,9 @@ export default (io, socket) => {
 
       if (call.access === "refused") {
         closeCall(call, "failed");
-        socket.emit("call-unavailable", { reason: "blocked" });
+        socket.emit("call-unavailable", {
+          reason: call.blockedBy.has(userId) ? "blocked" : "not-contact",
+        });
         return;
       }
       if (call.access === "busy") {

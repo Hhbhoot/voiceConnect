@@ -2,6 +2,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import {
+  befriend,
   connect,
   events,
   request,
@@ -21,7 +22,7 @@ after(stopServer);
 const people = async () => {
   count += 1;
   const ip = `10.0.0.${count}`;
-  return Promise.all(
+  const accounts = await Promise.all(
     [`alice${count}`, `bobby${count}`].map(async (username) => {
       const body = {
         username,
@@ -32,6 +33,8 @@ const people = async () => {
       return (await request("/api/auth/register", { ip, body })).json();
     }),
   );
+  await befriend(...accounts);
+  return accounts;
 };
 
 const send = async (socket, recipient, content) => {
@@ -106,6 +109,7 @@ test("a message goes from sent to delivered to read, once each", async () => {
 test("messages are delivered when the person comes online", async () => {
   const [alice, bob] = await people();
   const [carol] = await people();
+  await befriend(carol, bob);
   const aliceSocket = await connect(alice);
   const carolSocket = await connect(carol);
   const fromAlice = [

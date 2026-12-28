@@ -3,6 +3,7 @@
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
+  befriend,
   connect,
   events,
   request,
@@ -69,6 +70,7 @@ before(async () => {
       (await signUp(name)).json(),
     ),
   );
+  await befriend(alice, bob, carol);
   for (const account of [alice, bob, carol]) {
     sockets[account.user.username] = await connect(account);
   }

@@ -209,10 +209,13 @@ const Chat = () => {
     };
   }, [chatUser, location.search, navigate]);
 
-  // People the user blocked are not in the list of users
-  const findBlocked = async (userId: string | null) => {
+  // The list of users only has contacts, without the ones the user blocked. A
+  // message that was not sent can be to anyone.
+  const findOther = async (userId: string | null) => {
     const people = userId ? await blockService.getBlocked() : [];
-    const person = people.find((p) => p.id === userId);
+    const person =
+      people.find((p) => p.id === userId) ??
+      outbox.getMessages().find((m) => m.recipientId === userId)?.recipient;
     return person && { ...person, isOnline: false };
   };
 
@@ -222,7 +225,7 @@ const Chat = () => {
     try {
       const users = userId ? await authService.getUsers() : [];
       const user =
-        users.find((u) => u.id === userId) ?? (await findBlocked(userId));
+        users.find((u) => u.id === userId) ?? (await findOther(userId));
       if (user) {
         navigate(`/chat?user=${user.id}`, {
           replace: true,

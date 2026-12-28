@@ -61,3 +61,19 @@ export const changePasswordLimiter = createLimiter({
   keyGenerator: (req) => req.user.id,
   message: { error: "Too many attempts. Please try again later." },
 });
+
+// Collecting the usernames of everyone
+export const contactSearchLimiter = createLimiter({
+  windowMs: MINUTE,
+  limit: 60,
+  keyGenerator: (req) => req.user.id,
+  message: { error: "Too many searches. Please wait a minute." },
+});
+
+// Notifying many strangers
+export const contactRequestLimiter = createLimiter({
+  windowMs: 60 * MINUTE,
+  limit: 50,
+  keyGenerator: (req) => req.user.id,
+  message: { error: "Too many requests. Please try again in an hour." },
+});

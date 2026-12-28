@@ -1,6 +1,6 @@
 import Block from "../block/block.model.js";
+import Contact from "../contact/contact.model.js";
 import User from "../user/user.model.js";
-import { allSocketsRoomId } from "./validate.js";
 
 // userId -> ids of that user's open sockets (one per browser tab or device).
 // Kept in memory, so this works for a single server process only.
@@ -34,7 +34,8 @@ const queueUpdate = (userId, run) => {
   return update;
 };
 
-// Saves and announces whether the user is online, except to people they blocked
+// Saves whether the user is online and tells their contacts, except people they
+// blocked
 export const syncPresence = (io, userId) =>
   queueUpdate(userId, async () => {
     const online = isOnline(userId);
@@ -44,8 +45,13 @@ export const syncPresence = (io, userId) =>
       { returnDocument: "after" },
     );
     if (!user) return;
-    const blocked = await Block.blockedBy(userId);
-    const others = io.except([userId, ...blocked.map(allSocketsRoomId)]);
+    const [contacts, blocked] = await Promise.all([
+      Contact.partnersOf(userId),
+      Block.blockedBy(userId),
+    ]);
+    const viewers = contacts.filter((id) => !blocked.includes(id));
+    if (viewers.length === 0) return; // Without a room, everyone would be told
+    const others = io.to(viewers);
     if (online) {
       others.emit("user-online", user.toPublicJSON());
     } else {
@@ -53,10 +59,11 @@ export const syncPresence = (io, userId) =>
     }
   });
 
-// After the user blocked or unblocked this person: blocked people always see
+// After the user blocked or unblocked this contact: blocked people always see
 // the user as offline, without the time they were last seen.
 export const syncPresenceFor = (io, userId, partnerId) =>
   queueUpdate(userId, async () => {
+    if (!(await Contact.areContacts(userId, partnerId))) return;
     const [user, { byUser }] = await Promise.all([
       User.findById(userId),
       Block.between(userId, partnerId),

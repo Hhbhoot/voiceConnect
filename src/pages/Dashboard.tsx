@@ -1,6 +1,15 @@
-import { useEffect, useState } from "react";
-import { MessageSquare, Phone, RotateCw, Users, Video } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  MessageSquare,
+  Phone,
+  RotateCw,
+  UserPlus,
+  Users,
+  Video,
+} from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import AddContactDialog from "@/components/AddContactDialog";
+import ContactRequests from "@/components/ContactRequests";
 import EmptyState from "@/components/EmptyState";
 import IconButton from "@/components/IconButton";
 import InstallPrompt from "@/components/InstallPrompt";
@@ -20,18 +29,26 @@ const Dashboard = () => {
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
+  const [isAdding, setIsAdding] = useState(false);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const { socket, isConnected } = useSocket();
   const { isBlocked } = useBlocks();
   const navigate = useNavigate();
 
+  // Only the answer to the newest request counts
+  const lastRequestRef = useRef(0);
+
   const loadUsers = async () => {
+    const request = ++lastRequestRef.current;
     try {
       const ownId = authService.getCurrentUser()?.id;
       const everyone = await authService.getUsers();
+      if (request !== lastRequestRef.current) return;
       setUsers(everyone.filter((user) => user.id !== ownId));
       setStatus("ready");
     } catch (error) {
+      if (request !== lastRequestRef.current) return;
       console.error("Error loading contacts:", error);
       // Keep showing contacts that were loaded before
       setStatus((prev) => (prev === "ready" ? prev : "error"));
@@ -65,11 +82,13 @@ const Dashboard = () => {
     socket.on("user-offline", handleOffline);
     socket.on("user-updated", handleProfile);
     socket.on("blocks-changed", loadUsers);
+    socket.on("contacts-changed", loadUsers);
     return () => {
       socket.off("user-updated", handleProfile);
       socket.off("user-online", handleOnline);
       socket.off("user-offline", handleOffline);
       socket.off("blocks-changed", loadUsers);
+      socket.off("contacts-changed", loadUsers);
     };
   }, [socket]);
 
@@ -144,6 +163,24 @@ const Dashboard = () => {
             ? `${contacts.filter((user) => user.isOnline).length} of ${contacts.length} online`
             : undefined
         }
+      >
+        <Button
+          ref={addButtonRef}
+          size="sm"
+          className="shrink-0"
+          onClick={() => setIsAdding(true)}
+        >
+          <UserPlus />
+          Add contact
+        </Button>
+      </PageHeader>
+      <AddContactDialog
+        isOpen={isAdding}
+        onOpenChange={setIsAdding}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          addButtonRef.current?.focus();
+        }}
       />
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
@@ -153,6 +190,7 @@ const Dashboard = () => {
             value={searchQuery}
             onChange={setSearchQuery}
           />
+          <ContactRequests />
 
           {status === "loading" && (
             <div className="mt-6 rounded-lg border bg-card">
@@ -177,10 +215,15 @@ const Dashboard = () => {
               title={query ? "No matches" : "No contacts yet"}
               description={
                 query
-                  ? `Nobody is called "${searchQuery.trim()}".`
-                  : "People appear here once they have signed up."
+                  ? `None of your contacts is called "${searchQuery.trim()}".`
+                  : "Search for someone by their username and send them a request."
               }
-            />
+            >
+              <Button variant="outline" onClick={() => setIsAdding(true)}>
+                <UserPlus />
+                Add contact
+              </Button>
+            </EmptyState>
           )}
           {groups.map((group) => (
             <section key={group.title} className="mt-6">

@@ -13,6 +13,7 @@ import Logo from "@/components/Logo";
 import SignOutTrigger from "@/components/SignOutTrigger";
 import UserAvatar from "@/components/UserAvatar";
 import { useChatNotifications } from "@/contexts/ChatNotificationContext";
+import { useContacts } from "@/contexts/ContactContext";
 import { cn } from "@/lib/utils";
 import { useCurrentUser } from "@/hooks/use-current-user";
 
@@ -35,9 +36,17 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/settings", label: "Settings", icon: Settings, paths: ["/settings"] },
 ];
 
-const UnreadBadge = ({ className }: { className?: string }) => {
+// What is new on a page, next to its name
+const NewsBadge = ({ to, className }: { to: string; className: string }) => {
   const { unreadCount } = useChatNotifications();
-  if (unreadCount === 0) return null;
+  const { incoming } = useContacts();
+  const [count, label] =
+    to === "/messages"
+      ? [unreadCount, "unread messages"]
+      : to === "/dashboard"
+        ? [incoming.length, "contact requests"]
+        : [0, ""];
+  if (count === 0) return null;
   return (
     <span
       className={cn(
@@ -45,8 +54,8 @@ const UnreadBadge = ({ className }: { className?: string }) => {
         className,
       )}
     >
-      {unreadCount > 99 ? "99+" : unreadCount}
-      <span className="sr-only"> unread messages</span>
+      {count > 99 ? "99+" : count}
+      <span className="sr-only"> {label}</span>
     </span>
   );
 };
@@ -77,7 +86,7 @@ const AppLayout = () => {
             >
               <item.icon className="h-[18px] w-[18px]" aria-hidden />
               {item.label}
-              {item.to === "/messages" && <UnreadBadge className="ml-auto" />}
+              <NewsBadge to={item.to} className="ml-auto" />
             </Link>
           ))}
         </nav>
@@ -125,9 +134,10 @@ const AppLayout = () => {
               )}
               <item.icon className="h-5 w-5" aria-hidden />
               {item.label}
-              {item.to === "/messages" && (
-                <UnreadBadge className="absolute left-1/2 top-1 ml-1.5" />
-              )}
+              <NewsBadge
+                to={item.to}
+                className="absolute left-1/2 top-1 ml-1.5"
+              />
             </Link>
           ))}
         </nav>

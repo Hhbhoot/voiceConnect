@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import jwt from "jsonwebtoken";
 import {
   JWT_SECRET,
+  befriend,
   connect,
   events,
   request,
@@ -29,6 +30,7 @@ before(async () => {
   alice = await (await signUp("alice")).json();
   bob = await (await signUp("bobby")).json();
   carol = await (await signUp("carol")).json();
+  await befriend(alice, bob, carol);
 
   const socket = await connect(alice);
   socket.emit("send-message", {

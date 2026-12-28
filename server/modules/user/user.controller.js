@@ -1,5 +1,6 @@
 import User from "./user.model.js";
 import Block from "../block/block.model.js";
+import Contact from "../contact/contact.model.js";
 import Call from "../call/call.model.js";
 
 // Online people first, then the ones seen last. The id decides between people
@@ -9,15 +10,16 @@ const byActivity = (a, b) =>
   (b.lastSeen ?? 0) - (a.lastSeen ?? 0) ||
   a.id.toString().localeCompare(b.id.toString());
 
-// Get users, without the people the signed-in user blocked
+// Get the contacts of the signed-in user, without the people they blocked
 export const getUsers = async (req, res) => {
   try {
-    const [blocked, blockers] = await Promise.all([
+    const [contacts, blocked, blockers] = await Promise.all([
+      Contact.partnersOf(req.user.id),
       Block.blockedBy(req.user.id),
       Block.blockersOf(req.user.id),
     ]);
     const users = await User.find(
-      { _id: { $nin: blocked } },
+      { _id: { $in: contacts, $nin: blocked } },
       "username avatar isOnline lastSeen totalCalls totalMessages joinedAt",
     );
 

@@ -2,6 +2,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import {
+  befriend,
   connect,
   events,
   request,
@@ -31,6 +32,7 @@ before(async () => {
   alice = await (await signUp("alice")).json();
   bob = await (await signUp("bobby")).json();
   carol = await (await signUp("carol")).json();
+  await befriend(alice, bob, carol);
   aliceSocket = await connect(alice);
   bobSocket = await connect(bob);
 });

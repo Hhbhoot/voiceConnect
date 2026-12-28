@@ -5,6 +5,7 @@ import { once } from "node:events";
 import http from "node:http";
 import mongoose from "mongoose";
 import {
+  befriend,
   connect,
   events,
   getDatabaseUrl,
@@ -83,6 +84,7 @@ before(async () => {
       (await signUp(name)).json(),
     ),
   );
+  await befriend(alice, bob, carol);
   for (const account of [alice, bob, carol]) {
     sockets[account.user.username] = await connect(account);
   }
