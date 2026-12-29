@@ -89,6 +89,23 @@ If this wasn't you, use "Forgot password?" on the sign in page right away, and c
     ),
   });
 
+export const sendAccountDeletedEmail = (to) =>
+  send({
+    to,
+    subject: "Your VoiceConnect account was deleted",
+    text: `Your VoiceConnect account was just deleted, together with your chats. This cannot be undone.
+
+If this wasn't you, someone knows your password. Change it everywhere else you use it.`,
+    html: layout(
+      paragraph(
+        "Your VoiceConnect account was just deleted, together with your chats. This cannot be undone.",
+      ) +
+        paragraph(
+          "If this wasn't you, someone knows your password. Change it everywhere else you use it.",
+        ),
+    ),
+  });
+
 // Names could otherwise add lines that look like ours
 const onOneLine = (text) => String(text).replace(/\s+/g, " ");
 

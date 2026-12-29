@@ -1,5 +1,12 @@
 import { z } from "zod";
 
+export const deleteAccountSchema = z.object({
+  password: z
+    .string({ error: "Enter your password" })
+    .min(1, "Enter your password")
+    .max(200, "The password is not correct"),
+});
+
 export const updateProfileSchema = z
   .object({
     username: z

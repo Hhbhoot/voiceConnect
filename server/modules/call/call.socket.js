@@ -163,6 +163,12 @@ export const endCallBetween = (io, blockerId, blockedId) => {
   }
 };
 
+// When this user's account is deleted
+export const endCallOf = (io, userId) => {
+  const call = currentCalls.get(userId);
+  if (call) endCallBetween(io, userId, otherUser(call, userId));
+};
+
 export default (io, socket) => {
   const userId = socket.userId;
 

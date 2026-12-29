@@ -2,6 +2,7 @@ import { useTheme } from "next-themes";
 import { useEffect, useRef, useState } from "react";
 import InstallInstructions from "@/components/InstallInstructions";
 import PageHeader from "@/components/PageHeader";
+import DeleteAccount from "@/components/DeleteAccount";
 import ProfileSettings from "@/components/ProfileSettings";
 import UserAvatar from "@/components/UserAvatar";
 import {
@@ -412,6 +413,15 @@ const Settings = () => {
               </AlertDialog>
             </Row>
             <BlockedPeople />
+          </Section>
+
+          <Section title="Account">
+            <Row
+              label="Delete account"
+              description="Deletes your profile and your chats for good."
+            >
+              <DeleteAccount />
+            </Row>
           </Section>
         </div>
       </div>

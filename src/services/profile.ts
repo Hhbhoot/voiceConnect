@@ -52,6 +52,13 @@ export const profileService = {
   removePhoto: (): Promise<Profile> =>
     request(`${API_URL}/avatar`, { method: "DELETE" }).then(remember),
 
+  deleteAccount: (password: string): Promise<void> =>
+    request(`${API_URL}/delete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    }),
+
   // Signs out the other devices; this one gets a new login token
   changePassword: async (currentPassword: string, newPassword: string) => {
     const session = await request(

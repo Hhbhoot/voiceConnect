@@ -486,6 +486,14 @@ test("people who already wrote or spoke become contacts", async () => {
   const people = Array.from({ length: 5 }, () => new mongoose.Types.ObjectId());
   const [a, b, c, d, e] = people;
   const old = database.useDb("voiceconnect-old");
+  const deleted = new mongoose.Types.ObjectId();
+  await old.collection("users").insertMany(
+    people.map((_id, i) => ({
+      _id,
+      username: `old${i}`,
+      email: `old${i}@example.com`,
+    })),
+  );
   await old.collection("messages").insertMany([
     { sender: a, recipient: b, content: "1" },
     { sender: b, recipient: a, content: "2" },
@@ -495,6 +503,7 @@ test("people who already wrote or spoke become contacts", async () => {
   await old.collection("calls").insertMany([
     { caller: a, recipient: b, status: "ended", answeredAt: new Date() },
     { caller: d, recipient: a, status: "ended", answeredAt: new Date() },
+    { caller: a, recipient: deleted, status: "ended", answeredAt: new Date() },
     { caller: e, recipient: a, status: "missed" },
     { caller: e, recipient: a, status: "ended" }, // Not answered
   ]);
