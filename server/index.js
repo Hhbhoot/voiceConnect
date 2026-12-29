@@ -16,6 +16,7 @@ import conversationRoutes from "./modules/chat/conversation.routes.js";
 import blockRoutes from "./modules/block/block.routes.js";
 import contactRoutes from "./modules/contact/contact.routes.js";
 import { addExistingContacts } from "./modules/contact/contact.migration.js";
+import healthRoutes from "./modules/health/health.routes.js";
 import callRoutes from "./modules/call/call.routes.js";
 import messageRoutes from "./modules/chat/message.routes.js";
 import reportRoutes from "./modules/report/report.routes.js";
@@ -61,7 +62,7 @@ app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 console.log("🚀 Starting VoiceConnect Backend Server...");
 
-// Health check endpoint
+// Only says that the server runs; /api/health also checks the database
 app.get("/", (req, res) => {
   res.json({
     message: "VoiceConnect Backend Server is running!",
@@ -72,6 +73,7 @@ app.get("/", (req, res) => {
 });
 
 // API Routes
+app.use("/api/health", healthRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/chat", chatRoutes);

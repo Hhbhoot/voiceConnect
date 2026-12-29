@@ -116,6 +116,9 @@ export const waitForEvent = async (socket, name) => {
 
 export const getDatabaseUrl = () => mongo.getUri("voiceconnect-test");
 
+export const getDatabaseProcess = () =>
+  mongo.instanceInfo.instance.mongodProcess;
+
 export const getBaseUrl = () => base;
 
 export const startServer = async (env = {}) => {
