@@ -91,7 +91,7 @@ before(async () => {
     CLOUDINARY_API_KEY: "test-key",
     CLOUDINARY_API_SECRET: "test-secret",
     FAKE_CLOUDINARY_URL: `http://127.0.0.1:${storage.address().port}`,
-    RESEND_API_KEY: "test-key",
+    BREVO_API_KEY: "test-key",
     EMAIL_FROM: "VoiceConnect <no-reply@app.example>",
     FAKE_EMAIL_URL: `http://127.0.0.1:${email.address().port}`,
     NODE_OPTIONS: `${load("./fakeCloudinary.js")} ${load("./fakeEmailService.js")}`,

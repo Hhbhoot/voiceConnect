@@ -56,7 +56,7 @@ before(async () => {
   await once(service, "listening");
   await startServer({
     NODE_ENV: "production",
-    RESEND_API_KEY: "test-key",
+    BREVO_API_KEY: "test-key",
     EMAIL_FROM: "VoiceConnect <no-reply@app.example>",
     FAKE_EMAIL_URL: `http://127.0.0.1:${service.address().port}`,
     NODE_OPTIONS: `--import ${new URL("./fakeEmailService.js", import.meta.url)}`,

@@ -57,7 +57,7 @@ before(async () => {
   emailService = http.createServer(async (req, res) => {
     const body = Buffer.concat(await req.toArray()).toString();
     if (emailStatus === 200) {
-      emails.push({ ...JSON.parse(body), key: req.headers.authorization });
+      emails.push({ ...JSON.parse(body), key: req.headers["api-key"] });
     }
     res.writeHead(emailStatus).end("{}");
   });
@@ -66,7 +66,7 @@ before(async () => {
 
   await startServer({
     NODE_ENV: "production",
-    RESEND_API_KEY: "test-key",
+    BREVO_API_KEY: "test-key",
     EMAIL_FROM: "VoiceConnect <no-reply@app.example>",
     APP_URL: "https://app.example/",
     FAKE_EMAIL_URL: `http://127.0.0.1:${emailService.address().port}`,
@@ -97,7 +97,7 @@ test("a link from the email sets a new password, once", async () => {
   const sent = await waitForEmail();
   assert.deepEqual(sent.to, [email.toLowerCase()]);
   assert.equal(sent.from, "VoiceConnect <no-reply@app.example>");
-  assert.equal(sent.key, "Bearer test-key");
+  assert.equal(sent.key, "test-key");
   assert.ok(!sent.text.includes(`person${round}`), "contains the username");
   const token = getToken(sent);
   assert.ok(sent.html.includes(`reset-password#token=${token}"`));

@@ -1,18 +1,27 @@
-// Sends emails through Resend (https://resend.com)
+// Sends emails through Brevo (https://developers.brevo.com). Not over SMTP:
+// Render blocks that on its free plan.
 
-const API_URL = "https://api.resend.com/emails";
+const API_URL = "https://api.brevo.com/v3/smtp/email";
 const SEND_TIMEOUT = 10000;
 
 const isDevelopment = () => process.env.NODE_ENV === "development";
 
-// In development, emails are printed instead when Resend is not set up
+// In development, emails are printed instead when Brevo is not set up
 export const isEmailAvailable = () =>
-  Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM) ||
+  Boolean(process.env.BREVO_API_KEY && process.env.EMAIL_FROM) ||
   isDevelopment();
 
+// "VoiceConnect <no-reply@example.com>", or only the address
+const parseSender = (sender) => {
+  const [, name, email] = sender.match(/^(.*)<(.+)>\s*$/) ?? [];
+  return email
+    ? { name: name.trim() || "VoiceConnect", email: email.trim() }
+    : { name: "VoiceConnect", email: sender.trim() };
+};
+
 const send = async ({ to, subject, text, html }) => {
-  const { RESEND_API_KEY, EMAIL_FROM } = process.env;
-  if (!RESEND_API_KEY || !EMAIL_FROM) {
+  const { BREVO_API_KEY, EMAIL_FROM } = process.env;
+  if (!BREVO_API_KEY || !EMAIL_FROM) {
     if (!isDevelopment()) throw new Error("Email is not set up");
     console.log(`📧 Email to ${to} (not sent)\n${subject}\n\n${text}`);
     return;
@@ -21,15 +30,23 @@ const send = async ({ to, subject, text, html }) => {
   const response = await fetch(API_URL, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${RESEND_API_KEY}`,
+      "api-key": BREVO_API_KEY,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ from: EMAIL_FROM, to: [to], subject, text, html }),
+    body: JSON.stringify({
+      sender: parseSender(EMAIL_FROM),
+      to: [{ email: to }],
+      subject,
+      textContent: text,
+      htmlContent: html,
+    }),
     signal: AbortSignal.timeout(SEND_TIMEOUT),
   });
   if (!response.ok) {
-    const details = (await response.text()).slice(0, 300);
-    throw new Error(`Resend answered ${response.status}: ${details}`);
+    const answer = await response.text();
+    throw new Error(
+      `Brevo answered ${response.status}: ${answer.slice(0, 300)}`,
+    );
   }
 };
 

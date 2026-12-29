@@ -28,7 +28,7 @@ before(async () => {
   emailService.listen(0, "127.0.0.1");
   await once(emailService, "listening");
   await startServer({
-    RESEND_API_KEY: "test-key",
+    BREVO_API_KEY: "test-key",
     EMAIL_FROM: "VoiceConnect <no-reply@app.example>",
     REPORT_EMAIL: "owner@app.example",
     FAKE_EMAIL_URL: `http://127.0.0.1:${emailService.address().port}`,
