@@ -218,7 +218,7 @@ const ProfileSettings = () => {
   };
 
   return (
-    <section className="gap-8 lg:grid lg:grid-cols-[12rem_minmax(0,1fr)]">
+    <section className="gap-8 lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
       <h2 className="mb-2 px-1 text-sm font-semibold text-muted-foreground lg:pt-4 lg:text-foreground">
         Profile
       </h2>

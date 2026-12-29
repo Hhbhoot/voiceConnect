@@ -1012,7 +1012,7 @@ const Chat = () => {
             {own && menu}
             <div
               className={cn(
-                "relative max-w-[85%] overflow-hidden rounded-2xl ring-highlight transition-shadow duration-500 sm:max-w-[70%]",
+                "relative max-w-[85%] overflow-hidden rounded-2xl ring-highlight transition-shadow duration-500 sm:max-w-[min(70%,42rem)]",
                 message.id === highlightedId && "ring-2",
                 message.isDeleted
                   ? "border bg-transparent text-muted-foreground"
@@ -1201,7 +1201,7 @@ const Chat = () => {
                 }
               />
             ) : (
-              <div className="mx-auto max-w-3xl">
+              <>
                 {hasOlder && (
                   <div className="flex justify-center pt-4">
                     <Button
@@ -1215,7 +1215,7 @@ const Chat = () => {
                   </div>
                 )}
                 <ul>{messages.map(renderMessage)}</ul>
-              </div>
+              </>
             )}
           </div>
         </div>
@@ -1272,7 +1272,7 @@ const Chat = () => {
           onSubmit={sendMessage}
           className="shrink-0 bg-canvas px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1 sm:px-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))]"
         >
-          <div className="mx-auto max-w-3xl rounded-3xl border bg-card p-1 shadow-sm transition-shadow has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-1 has-[textarea:focus-visible]:ring-ring">
+          <div className="rounded-3xl border bg-card p-1 shadow-sm transition-shadow has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-1 has-[textarea:focus-visible]:ring-ring">
             {target && targetMessage && (
               <div className="mb-1 flex items-center gap-1 p-1 pl-2">
                 <div className="min-w-0 flex-1">

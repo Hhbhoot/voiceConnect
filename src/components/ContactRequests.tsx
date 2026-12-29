@@ -4,6 +4,8 @@ import { PersonMenu, usePersonDialogs } from "@/components/PersonMenu";
 import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { useContacts } from "@/contexts/ContactContext";
+import { cardGrid } from "@/lib/card-grid";
+import { cn } from "@/lib/utils";
 import type { Person } from "@/services/contacts";
 
 interface SectionProps {
@@ -18,11 +20,15 @@ const Section = ({ title, people, children }: SectionProps) =>
       <h2 className="mb-2 px-1 text-sm font-semibold text-muted-foreground">
         {title}
       </h2>
-      <ul className="divide-y rounded-lg border bg-card">
+      <ul className={cardGrid.list}>
         {people.map((person) => (
           <li
             key={person.id}
-            className="flex items-center gap-3 py-3 pl-4 pr-2 sm:pr-3"
+            className={cn(
+              "flex items-center gap-3 py-2.5 pl-3 pr-1 sm:pr-2",
+              cardGrid.item,
+              "lg:py-4",
+            )}
           >
             <UserAvatar user={person} />
             <span className="min-w-0 flex-1 truncate font-medium">

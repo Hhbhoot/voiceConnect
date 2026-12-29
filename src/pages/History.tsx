@@ -141,7 +141,7 @@ const History = () => {
         </Tabs>
       </PageHeader>
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+        <div className="mx-auto max-w-[100rem] px-4 py-6 sm:px-6">
           {status === "loading" && (
             <div className="rounded-lg border bg-card">
               <ListSkeleton />
@@ -194,7 +194,8 @@ const History = () => {
                         className="flex items-center gap-3 rounded-md py-2.5 pl-3 pr-1 transition-colors hover:bg-accent/70 sm:pr-2"
                       >
                         <UserAvatar user={partner} />
-                        <div className="min-w-0 flex-1">
+                        {/* Next to each other where there is room */}
+                        <div className="min-w-0 flex-1 lg:grid lg:grid-cols-2 lg:items-center lg:gap-6">
                           <p
                             className={cn(
                               "truncate font-medium",

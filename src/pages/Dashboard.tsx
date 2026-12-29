@@ -23,6 +23,8 @@ import { Button } from "@/components/ui/button";
 import { useBlocks } from "@/contexts/BlockContext";
 import { useContacts } from "@/contexts/ContactContext";
 import { useSocket } from "@/contexts/SocketContext";
+import { cardGrid } from "@/lib/card-grid";
+import { cn } from "@/lib/utils";
 import { formatShort } from "@/lib/format";
 import { authService, type User } from "@/services/auth";
 import { chatState } from "@/services/chat";
@@ -135,7 +137,10 @@ const Dashboard = () => {
   const renderUser = (user: User) => (
     <li
       key={user.id}
-      className="flex items-center gap-1 rounded-md pr-1 transition-colors hover:bg-accent/70 sm:pr-2"
+      className={cn(
+        cardGrid.item,
+        "flex items-center gap-1 pr-1 transition-colors hover:bg-accent/70 sm:pr-2",
+      )}
     >
       <button
         type="button"
@@ -211,13 +216,15 @@ const Dashboard = () => {
       />
       {personDialogs}
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+        <div className="mx-auto max-w-[100rem] px-4 py-6 sm:px-6">
           <NotificationPrompt fallback={<InstallPrompt />} />
-          <SearchInput
-            label="Search contacts"
-            value={searchQuery}
-            onChange={setSearchQuery}
-          />
+          <div className="lg:max-w-md">
+            <SearchInput
+              label="Search contacts"
+              value={searchQuery}
+              onChange={setSearchQuery}
+            />
+          </div>
           <ContactRequests />
 
           {status === "loading" && (
@@ -258,9 +265,7 @@ const Dashboard = () => {
               <h2 className="mb-2 px-1 text-sm font-semibold text-muted-foreground">
                 {group.title}
               </h2>
-              <ul className="rounded-lg border bg-card p-1.5">
-                {group.users.map(renderUser)}
-              </ul>
+              <ul className={cardGrid.list}>{group.users.map(renderUser)}</ul>
             </section>
           ))}
         </div>
