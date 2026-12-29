@@ -9,7 +9,7 @@ import {
 import { Link, Outlet, useLocation } from "react-router-dom";
 import ConnectionBanner from "@/components/ConnectionBanner";
 import IconButton from "@/components/IconButton";
-import Logo from "@/components/Logo";
+import { LogoMark } from "@/components/Logo";
 import SignOutTrigger from "@/components/SignOutTrigger";
 import UserAvatar from "@/components/UserAvatar";
 import { useChatNotifications } from "@/contexts/ChatNotificationContext";
@@ -36,8 +36,8 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/settings", label: "Settings", icon: Settings, paths: ["/settings"] },
 ];
 
-// What is new on a page, next to its name
-const NewsBadge = ({ to, className }: { to: string; className: string }) => {
+// What is new on a page, on its icon
+const NewsBadge = ({ to }: { to: string }) => {
   const { unreadCount } = useChatNotifications();
   const { incoming } = useContacts();
   const [count, label] =
@@ -48,12 +48,7 @@ const NewsBadge = ({ to, className }: { to: string; className: string }) => {
         : [0, ""];
   if (count === 0) return null;
   return (
-    <span
-      className={cn(
-        "min-w-5 rounded-full bg-primary px-1.5 text-center text-xs font-medium leading-5 text-primary-foreground",
-        className,
-      )}
-    >
+    <span className="absolute -right-3.5 -top-2 min-w-5 short:-top-1 rounded-full bg-rose-600 px-1 text-center text-[0.6875rem] font-semibold leading-5 text-white">
       {count > 99 ? "99+" : count}
       <span className="sr-only"> {label}</span>
     </span>
@@ -69,40 +64,43 @@ const AppLayout = () => {
   return (
     <div className="flex h-dvh flex-col md:flex-row">
       {/* Desktop */}
-      <aside className="hidden w-60 shrink-0 flex-col border-r bg-card md:flex">
-        <Logo className="h-16 px-5" />
-        <nav className="flex-1 space-y-1 p-3" aria-label="Main">
+      <aside className="hidden w-[5.5rem] shrink-0 flex-col items-center bg-brand py-4 short:py-2 text-brand-foreground md:flex">
+        <LogoMark />
+        <nav
+          className="mb-2 mt-6 min-h-0 w-full flex-1 space-y-1 overflow-y-auto px-2 short:mt-2"
+          aria-label="Main"
+        >
           {NAV_ITEMS.map((item) => (
             <Link
               key={item.to}
               to={item.to}
               aria-current={isCurrent(item) ? "page" : undefined}
               className={cn(
-                "flex h-10 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-foreground short:min-h-12 short:gap-0.5",
                 isCurrent(item)
-                  ? "bg-accent text-foreground"
-                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                  ? "bg-brand-accent text-brand-foreground"
+                  : "text-brand-muted hover:bg-brand-accent/50 hover:text-brand-foreground",
               )}
             >
-              <item.icon className="h-[18px] w-[18px]" aria-hidden />
+              <span className="relative">
+                <item.icon className="h-5 w-5" aria-hidden />
+                <NewsBadge to={item.to} />
+              </span>
               {item.label}
-              <NewsBadge to={item.to} className="ml-auto" />
             </Link>
           ))}
         </nav>
-        <div className="flex items-center gap-3 border-t p-3">
-          <UserAvatar user={user} size="sm" />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">
-            {user?.username}
-          </span>
-          <SignOutTrigger>
-            <IconButton
-              label="Sign out"
-              className="h-8 w-8 text-muted-foreground"
-            >
-              <LogOut />
-            </IconButton>
-          </SignOutTrigger>
+        <SignOutTrigger>
+          <IconButton
+            label="Sign out"
+            className="shrink-0 text-brand-muted hover:bg-brand-accent hover:text-brand-foreground focus-visible:ring-brand-foreground focus-visible:ring-offset-0"
+          >
+            <LogOut />
+          </IconButton>
+        </SignOutTrigger>
+        <div className="mt-3 short:mt-1" title={user?.username}>
+          <UserAvatar user={user} />
+          <span className="sr-only">Signed in as {user?.username}</span>
         </div>
       </aside>
 
@@ -125,19 +123,22 @@ const AppLayout = () => {
               to={item.to}
               aria-current={isCurrent(item) ? "page" : undefined}
               className={cn(
-                "relative flex h-14 flex-col items-center justify-center gap-1 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                "flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 isCurrent(item) ? "text-foreground" : "text-muted-foreground",
               )}
             >
-              {isCurrent(item) && (
-                <span className="absolute inset-x-6 top-0 h-0.5 rounded-full bg-primary" />
-              )}
-              <item.icon className="h-5 w-5" aria-hidden />
+              <span
+                className={cn(
+                  "flex h-7 w-14 max-w-full items-center justify-center rounded-full transition-colors",
+                  isCurrent(item) && "bg-primary/10 text-highlight",
+                )}
+              >
+                <span className="relative">
+                  <item.icon className="h-5 w-5" aria-hidden />
+                  <NewsBadge to={item.to} />
+                </span>
+              </span>
               {item.label}
-              <NewsBadge
-                to={item.to}
-                className="absolute left-1/2 top-1 ml-1.5"
-              />
             </Link>
           ))}
         </nav>

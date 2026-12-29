@@ -19,7 +19,7 @@ const SearchInput = ({ label, value, onChange }: SearchInputProps) => (
       placeholder={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="bg-card pl-9"
+      className="border-transparent bg-muted pl-9"
     />
   </div>
 );

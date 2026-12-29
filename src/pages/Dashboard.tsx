@@ -133,11 +133,14 @@ const Dashboard = () => {
   ].filter((group) => group.users.length > 0);
 
   const renderUser = (user: User) => (
-    <li key={user.id} className="flex items-center gap-1 pr-2 sm:pr-3">
+    <li
+      key={user.id}
+      className="flex items-center gap-1 rounded-md pr-1 transition-colors hover:bg-accent/70 sm:pr-2"
+    >
       <button
         type="button"
         onClick={() => openChat(user)}
-        className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <UserAvatar user={user} online={user.isOnline} />
         <span className="min-w-0">
@@ -170,7 +173,7 @@ const Dashboard = () => {
         label={`Video call ${user.username}`}
         onClick={() => call(user, true)}
         disabled={!isConnected}
-        className="text-muted-foreground"
+        className="hidden text-muted-foreground min-[360px]:inline-flex"
       >
         <Video />
       </IconButton>
@@ -252,10 +255,10 @@ const Dashboard = () => {
           )}
           {groups.map((group) => (
             <section key={group.title} className="mt-6">
-              <h2 className="mb-2 px-1 text-sm font-medium text-muted-foreground">
+              <h2 className="mb-2 px-1 text-sm font-semibold text-muted-foreground">
                 {group.title}
               </h2>
-              <ul className="divide-y rounded-lg border bg-card">
+              <ul className="rounded-lg border bg-card p-1.5">
                 {group.users.map(renderUser)}
               </ul>
             </section>

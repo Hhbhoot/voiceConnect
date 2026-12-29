@@ -24,7 +24,7 @@ import ImageUpload from "@/components/ImageUpload";
 import MessageMenu from "@/components/MessageMenu";
 import MessageQuote from "@/components/MessageQuote";
 import MessageReactions from "@/components/MessageReactions";
-import MessageTicks from "@/components/MessageTicks";
+import MessageInfo from "@/components/MessageInfo";
 import { PersonMenu, usePersonDialogs } from "@/components/PersonMenu";
 import UserAvatar from "@/components/UserAvatar";
 import ReactionPicker from "@/components/ReactionPicker";
@@ -830,7 +830,7 @@ const Chat = () => {
     const input = inputRef.current;
     if (!input) return;
     input.style.height = "auto";
-    input.style.height = `${input.scrollHeight + 2}px`;
+    input.style.height = `${input.scrollHeight}px`;
   }, [newMessage, canWrite]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -952,6 +952,22 @@ const Chat = () => {
     const hasPicture =
       !message.isDeleted &&
       (message.type === "image" || message.type === "gif");
+    const pictureInfo = (
+      <MessageInfo
+        message={message}
+        isOwn={own}
+        isOnPicture
+        className="absolute bottom-2.5 right-2.5"
+      />
+    );
+    // After the text: on its last line if there is room, else below it
+    const info = (
+      <MessageInfo
+        message={message}
+        isOwn={own}
+        className="float-right -mb-1 ml-3 mt-1.5 not-italic"
+      />
+    );
     const menu = !message.delivery && (
       <MessageMenu
         message={message}
@@ -971,21 +987,20 @@ const Chat = () => {
         key={message.clientId ?? message.id}
         id={`message-${message.id}`}
         tabIndex={-1}
-        className={cn(
-          "rounded-lg outline-none transition-colors duration-500",
-          message.id === highlightedId && "bg-primary/15",
-        )}
+        className="outline-none"
       >
         {startsDay && (
-          <p className="pb-2 pt-6 text-center text-xs font-medium text-muted-foreground">
-            {formatDay(message.timestamp)}
+          <p className="flex justify-center pb-1 pt-5">
+            <span className="rounded-full bg-card px-3 py-1 text-xs font-medium text-muted-foreground shadow-sm">
+              {formatDay(message.timestamp)}
+            </span>
           </p>
         )}
         <div
           className={cn(
             "flex flex-col",
             own ? "items-end" : "items-start",
-            startsGroup ? "mt-4" : "mt-1",
+            startsGroup ? "mt-3" : "mt-1",
           )}
         >
           <div
@@ -997,12 +1012,13 @@ const Chat = () => {
             {own && menu}
             <div
               className={cn(
-                "max-w-[85%] overflow-hidden rounded-2xl sm:max-w-[70%]",
+                "relative max-w-[85%] overflow-hidden rounded-2xl ring-highlight transition-shadow duration-500 sm:max-w-[70%]",
+                message.id === highlightedId && "ring-2",
                 message.isDeleted
                   ? "border bg-transparent text-muted-foreground"
                   : own
-                    ? "bg-primary text-primary-foreground"
-                    : "border bg-card text-card-foreground",
+                    ? "bg-bubble text-bubble-foreground"
+                    : "bg-card text-card-foreground shadow-sm",
                 // The last bubble of a group points to its sender
                 endsGroup && (own ? "rounded-br-md" : "rounded-bl-md"),
                 hasPicture && "p-1",
@@ -1019,7 +1035,7 @@ const Chat = () => {
                         {nameOf(message.replyTo.senderId)}
                       </>
                     }
-                    isOnPrimary={own}
+                    isInBubble={own}
                     onClick={
                       savedMessages.some((m) => m.id === message.replyTo?.id)
                         ? () => goToMessage(message.replyTo!.id)
@@ -1029,40 +1045,39 @@ const Chat = () => {
                 </div>
               )}
               {message.isDeleted ? (
-                <p className="px-3.5 py-2 text-sm italic">Message deleted</p>
+                <p className="flow-root px-3.5 py-2 text-sm italic">
+                  Message deleted
+                  {info}
+                </p>
               ) : message.type === "image" ? (
                 <ChatImage
                   imageUrl={message.imageUrl || message.content}
                   caption={message.caption}
+                  info={info}
+                  pictureInfo={pictureInfo}
                 />
               ) : message.type === "gif" && message.gifUrl ? (
                 <ChatGif
                   url={message.gifUrl}
                   width={message.width}
                   height={message.height}
+                  info={info}
+                  pictureInfo={pictureInfo}
                 />
               ) : message.type === "voice" ? (
                 <VoiceMessage
                   audioUrl={message.audioUrl || message.content}
                   duration={message.duration || 0}
-                  isOwn={own}
+                  info={<MessageInfo message={message} isOwn={own} />}
                 />
               ) : (
-                <p className="whitespace-pre-wrap break-words px-3.5 py-2 text-[15px] leading-snug">
+                <p className="flow-root whitespace-pre-wrap break-words px-3.5 py-2 text-[0.9375rem] leading-snug">
                   {message.content}
-                  {message.isEdited && (
-                    <span className="ml-2 text-xs opacity-80">Edited</span>
-                  )}
+                  {info}
                 </p>
               )}
             </div>
             {!own && menu}
-            {own && !message.isDeleted && (
-              <MessageTicks
-                delivery={message.delivery}
-                status={message.status}
-              />
-            )}
           </div>
 
           {!message.isDeleted && (
@@ -1101,14 +1116,6 @@ const Chat = () => {
                 Delete
               </button>
             </div>
-          )}
-          {endsGroup && !message.delivery && (
-            <time
-              dateTime={message.timestamp}
-              className="mt-1 px-1 text-xs text-muted-foreground"
-            >
-              {formatTime(message.timestamp)}
-            </time>
           )}
         </div>
       </li>
@@ -1149,6 +1156,7 @@ const Chat = () => {
                 label="Voice call"
                 onClick={startVoiceCall}
                 disabled={!isConnected}
+                className="text-muted-foreground"
               >
                 <Phone />
               </IconButton>
@@ -1156,6 +1164,7 @@ const Chat = () => {
                 label="Video call"
                 onClick={startVideoCall}
                 disabled={!isConnected}
+                className="text-muted-foreground"
               >
                 <Video />
               </IconButton>
@@ -1169,7 +1178,7 @@ const Chat = () => {
         </div>
       </header>
 
-      <div className="relative min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1 bg-canvas">
         <div
           ref={viewportRef}
           onScroll={handleScroll}
@@ -1261,88 +1270,90 @@ const Chat = () => {
       ) : (
         <form
           onSubmit={sendMessage}
-          className="shrink-0 border-t bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+          className="shrink-0 bg-canvas px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1 sm:px-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))]"
         >
-          {target && targetMessage && (
-            <div className="mx-auto mb-2 flex max-w-3xl items-center gap-1">
-              <div className="min-w-0 flex-1">
-                <MessageQuote
-                  quote={toQuote(targetMessage)}
-                  title={
-                    isEditing
-                      ? "Edit message"
-                      : `Reply to ${isOwn(targetMessage) ? "yourself" : partner.username}`
-                  }
-                />
+          <div className="mx-auto max-w-3xl rounded-3xl border bg-card p-1 shadow-sm transition-shadow has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-1 has-[textarea:focus-visible]:ring-ring">
+            {target && targetMessage && (
+              <div className="mb-1 flex items-center gap-1 p-1 pl-2">
+                <div className="min-w-0 flex-1">
+                  <MessageQuote
+                    quote={toQuote(targetMessage)}
+                    title={
+                      isEditing
+                        ? "Edit message"
+                        : `Reply to ${isOwn(targetMessage) ? "yourself" : partner.username}`
+                    }
+                  />
+                </div>
+                <IconButton
+                  label={isEditing ? "Cancel editing" : "Cancel reply"}
+                  onClick={() => {
+                    leaveTarget();
+                    inputRef.current?.focus();
+                  }}
+                  className="shrink-0 text-muted-foreground"
+                >
+                  <X />
+                </IconButton>
               </div>
-              <IconButton
-                label={isEditing ? "Cancel editing" : "Cancel reply"}
-                onClick={() => {
-                  leaveTarget();
-                  inputRef.current?.focus();
-                }}
-                className="shrink-0 text-muted-foreground"
-              >
-                <X />
-              </IconButton>
+            )}
+            <div className="flex items-end">
+              {!isEditing && (
+                <IconButton
+                  label="Send a photo"
+                  onClick={() => setShowImageUpload(true)}
+                  className="shrink-0 rounded-full text-muted-foreground"
+                >
+                  <ImagePlus />
+                </IconButton>
+              )}
+              {!isEditing && hasGifs && (
+                <IconButton
+                  label="Send a GIF"
+                  onClick={() => setShowGifs(true)}
+                  className={cn(
+                    "shrink-0 rounded-full text-xs font-bold text-muted-foreground",
+                    // More room for the text on phones
+                    newMessage && "hidden sm:inline-flex",
+                  )}
+                >
+                  GIF
+                </IconButton>
+              )}
+              <EmojiPicker onEmojiSelect={addEmoji} />
+              <Textarea
+                ref={inputRef}
+                rows={1}
+                value={newMessage}
+                onChange={handleInputChange}
+                onKeyDown={handleKeyDown}
+                aria-label={
+                  isEditing ? "Edit message" : `Message ${partner.username}`
+                }
+                placeholder="Message"
+                maxLength={MAX_MESSAGE_LENGTH}
+                className="max-h-36 min-h-10 flex-1 resize-none border-0 bg-transparent px-2 py-2.5 leading-5 focus-visible:ring-0 focus-visible:ring-offset-0"
+              />
+              {newMessage.trim() || isEditing ? (
+                <Button
+                  type="submit"
+                  size="icon"
+                  aria-label={isEditing ? "Save changes" : "Send"}
+                  disabled={!newMessage.trim()}
+                  className="shrink-0 rounded-full"
+                >
+                  {isEditing ? <Check /> : <SendHorizontal />}
+                </Button>
+              ) : (
+                <IconButton
+                  label="Record a voice message"
+                  onClick={() => setShowVoiceRecorder(true)}
+                  className="shrink-0 rounded-full text-muted-foreground"
+                >
+                  <Mic />
+                </IconButton>
+              )}
             </div>
-          )}
-          <div className="mx-auto flex max-w-3xl items-end gap-1">
-            {!isEditing && (
-              <IconButton
-                label="Send a photo"
-                onClick={() => setShowImageUpload(true)}
-                className="shrink-0 text-muted-foreground"
-              >
-                <ImagePlus />
-              </IconButton>
-            )}
-            {!isEditing && hasGifs && (
-              <IconButton
-                label="Send a GIF"
-                onClick={() => setShowGifs(true)}
-                className={cn(
-                  "shrink-0 text-xs font-bold text-muted-foreground",
-                  // More room for the text on phones
-                  newMessage && "hidden sm:inline-flex",
-                )}
-              >
-                GIF
-              </IconButton>
-            )}
-            <EmojiPicker onEmojiSelect={addEmoji} />
-            <Textarea
-              ref={inputRef}
-              rows={1}
-              value={newMessage}
-              onChange={handleInputChange}
-              onKeyDown={handleKeyDown}
-              aria-label={
-                isEditing ? "Edit message" : `Message ${partner.username}`
-              }
-              placeholder="Write a message"
-              maxLength={MAX_MESSAGE_LENGTH}
-              className="max-h-36 min-h-10 flex-1 resize-none bg-background py-2"
-            />
-            {newMessage.trim() || isEditing ? (
-              <Button
-                type="submit"
-                size="icon"
-                aria-label={isEditing ? "Save changes" : "Send"}
-                disabled={!newMessage.trim()}
-                className="ml-1 shrink-0"
-              >
-                {isEditing ? <Check /> : <SendHorizontal />}
-              </Button>
-            ) : (
-              <IconButton
-                label="Record a voice message"
-                onClick={() => setShowVoiceRecorder(true)}
-                className="ml-1 shrink-0 text-muted-foreground"
-              >
-                <Mic />
-              </IconButton>
-            )}
           </div>
         </form>
       )}

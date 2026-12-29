@@ -15,7 +15,7 @@ interface SectionProps {
 const Section = ({ title, people, children }: SectionProps) =>
   people.length > 0 && (
     <section className="mt-6">
-      <h2 className="mb-2 px-1 text-sm font-medium text-muted-foreground">
+      <h2 className="mb-2 px-1 text-sm font-semibold text-muted-foreground">
         {title}
       </h2>
       <ul className="divide-y rounded-lg border bg-card">

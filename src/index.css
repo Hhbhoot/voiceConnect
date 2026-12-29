@@ -6,28 +6,29 @@
 
 @layer base {
   :root {
-    --background: 220 20% 97%;
-    --foreground: 222 30% 12%;
+    --background: 240 20% 98%;
+    --foreground: 240 26% 12%;
 
     --card: 0 0% 100%;
-    --card-foreground: 222 30% 12%;
+    --card-foreground: 240 26% 12%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222 30% 12%;
+    --popover-foreground: 240 26% 12%;
 
     --primary: 243 60% 52%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 220 16% 93%;
-    --secondary-foreground: 222 30% 12%;
+    --secondary: 240 18% 94%;
+    --secondary-foreground: 240 26% 12%;
 
-    --muted: 220 16% 94%;
-    --muted-foreground: 220 10% 40%;
+    --muted: 240 18% 95%;
+    --muted-foreground: 240 9% 41%;
 
-    --accent: 220 16% 93%;
-    --accent-foreground: 222 30% 12%;
+    --accent: 240 22% 95%;
+    --accent-foreground: 240 26% 12%;
 
     --destructive: 358 65% 46%;
+    --destructive-text: 358 65% 46%;
     --destructive-foreground: 0 0% 100%;
 
     --success: 152 60% 30%;
@@ -36,47 +37,73 @@
     --warning: 38 92% 90%;
     --warning-foreground: 28 80% 24%;
 
-    --border: 220 14% 89%;
-    --input: 220 13% 80%;
+    --border: 240 15% 91%;
+    --input: 240 12% 82%;
     --ring: 243 60% 52%;
 
-    --radius: 0.5rem;
+    /* The purple as text, readable on every surface */
+    --highlight: 243 60% 48%;
+
+    /* The main navigation, and other places that show the brand */
+    --brand: 243 46% 18%;
+    --brand-foreground: 240 60% 97%;
+    --brand-muted: 241 38% 80%;
+    --brand-accent: 243 38% 30%;
+
+    /* Behind the messages, and the user's own bubbles */
+    --canvas: 240 28% 96%;
+    --bubble: 243 82% 92%;
+    --bubble-foreground: 243 40% 16%;
+
+    --radius: 0.75rem;
   }
 
   .dark {
-    --background: 224 18% 9%;
-    --foreground: 220 15% 92%;
+    --background: 240 14% 8%;
+    --foreground: 240 15% 93%;
 
-    --card: 224 16% 12%;
-    --card-foreground: 220 15% 92%;
+    --card: 240 13% 11%;
+    --card-foreground: 240 15% 93%;
 
-    --popover: 224 16% 14%;
-    --popover-foreground: 220 15% 92%;
+    --popover: 240 13% 14%;
+    --popover-foreground: 240 15% 93%;
 
     --primary: 243 60% 60%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 224 13% 20%;
-    --secondary-foreground: 220 15% 92%;
+    --secondary: 240 11% 19%;
+    --secondary-foreground: 240 15% 93%;
 
-    --muted: 224 13% 18%;
-    --muted-foreground: 220 10% 66%;
+    --muted: 240 11% 17%;
+    --muted-foreground: 240 9% 67%;
 
-    --accent: 224 13% 20%;
-    --accent-foreground: 220 15% 92%;
+    --accent: 240 12% 18%;
+    --accent-foreground: 240 15% 93%;
 
     --destructive: 358 62% 50%;
+    --destructive-text: 358 85% 70%;
     --destructive-foreground: 0 0% 100%;
 
     --success: 152 50% 52%;
-    --success-foreground: 224 18% 9%;
+    --success-foreground: 240 14% 8%;
 
     --warning: 34 45% 18%;
     --warning-foreground: 40 90% 78%;
 
-    --border: 224 12% 21%;
-    --input: 224 12% 32%;
+    --border: 240 10% 19%;
+    --input: 240 10% 30%;
     --ring: 243 70% 72%;
+
+    --highlight: 243 90% 85%;
+
+    --brand: 242 32% 13%;
+    --brand-foreground: 240 60% 97%;
+    --brand-muted: 241 22% 72%;
+    --brand-accent: 243 30% 25%;
+
+    --canvas: 240 15% 7%;
+    --bubble: 243 36% 31%;
+    --bubble-foreground: 240 50% 97%;
   }
 }
 

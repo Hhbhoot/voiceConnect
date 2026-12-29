@@ -82,9 +82,9 @@ const IncomingCallModal = ({
         }}
         className="max-w-[calc(100%-2rem)] rounded-lg p-8 text-center outline-none sm:max-w-sm [&>button]:hidden"
       >
-        <div className="relative mx-auto">
+        <div className="relative mx-auto mb-2">
           <span className="absolute inset-0 rounded-full bg-success motion-safe:animate-pulse-ring" />
-          <UserAvatar user={caller} size="xl" />
+          <UserAvatar user={caller} size="2xl" />
         </div>
         <div className="mt-2">
           <DialogTitle className="text-xl">{caller.username}</DialogTitle>

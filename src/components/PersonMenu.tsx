@@ -50,6 +50,7 @@ export const PersonMenu = ({
           type="button"
           variant="ghost"
           size="icon"
+          className="text-muted-foreground"
           aria-label={`More options for ${person.username}`}
         >
           <MoreVertical />

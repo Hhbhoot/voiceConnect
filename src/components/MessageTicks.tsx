@@ -14,7 +14,7 @@ const STATES = {
   read: {
     label: "Read",
     icon: CheckCheck,
-    className: "text-sky-600 dark:text-sky-400",
+    className: "text-sky-700 dark:text-sky-300",
   },
 };
 
@@ -22,13 +22,18 @@ const STATES = {
 const MessageTicks = ({
   delivery,
   status = "sent",
-}: Pick<Message, "delivery" | "status">) => {
+  isOnPicture,
+}: Pick<Message, "delivery" | "status"> & { isOnPicture?: boolean }) => {
   const state = delivery ?? status;
   const { label, icon: Icon, className } = STATES[state];
   return (
     <span
       title={label}
-      className={cn("shrink-0 text-muted-foreground/80", className)}
+      className={cn(
+        "shrink-0",
+        className,
+        isOnPicture && (state === "read" ? "text-sky-300" : "text-inherit"),
+      )}
     >
       <Icon
         className="h-4 w-4"

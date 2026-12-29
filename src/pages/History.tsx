@@ -55,7 +55,8 @@ const describe = (call: CallRecord, ownId?: string) => {
       partner,
       isMissed: false,
       Icon: isOutgoing ? PhoneOutgoing : PhoneIncoming,
-      text: `${isOutgoing ? "Outgoing" : "Incoming"} · ${formatDuration(call.duration)}`,
+      direction: isOutgoing ? "Outgoing" : "Incoming",
+      text: formatDuration(call.duration),
     };
   }
   if (isOutgoing) {
@@ -121,6 +122,13 @@ const History = () => {
   const rows = calls
     .map((call) => ({ call, ...describe(call, ownId) }))
     .filter((row) => filter === "all" || row.isMissed);
+  // Newest first, as they come from the server
+  const days: { day: string; rows: typeof rows }[] = [];
+  for (const row of rows) {
+    const day = formatDay(row.call.createdAt);
+    if (days.at(-1)?.day !== day) days.push({ day, rows: [] });
+    days.at(-1)!.rows.push(row);
+  }
 
   return (
     <>
@@ -171,65 +179,81 @@ const History = () => {
               )}
             </EmptyState>
           )}
-          {status === "ready" && rows.length > 0 && (
-            <ul className="divide-y rounded-lg border bg-card">
-              {rows.map(({ call, partner, isMissed, Icon, text }) => (
-                <li
-                  key={call.id}
-                  className="flex items-center gap-3 py-3 pl-4 pr-2 sm:pr-3"
-                >
-                  <UserAvatar user={partner} />
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className={cn(
-                        "truncate font-medium",
-                        isMissed && "text-destructive",
-                      )}
-                    >
-                      {partner?.username ?? "Deleted account"}
-                    </p>
-                    <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                      <span className="truncate">
-                        {call.type === "video" ? `Video · ${text}` : text}
-                      </span>
-                    </p>
-                  </div>
-                  <p className="shrink-0 text-right text-sm text-muted-foreground">
-                    {formatDay(call.createdAt)}
-                    <span className="block sm:ml-2 sm:inline">
-                      {formatTime(call.createdAt)}
-                    </span>
-                  </p>
-                  {partner && isBlocked(partner.id) && (
-                    <p className="pr-2 text-sm font-medium text-muted-foreground sm:pr-1">
-                      Blocked
-                    </p>
-                  )}
-                  {partner && !isBlocked(partner.id) && (
-                    <div className="flex">
-                      <IconButton
-                        label={`Call ${partner.username}`}
-                        onClick={() => callBack(partner, false)}
-                        disabled={!isConnected}
-                        className="text-muted-foreground"
+          {status === "ready" &&
+            rows.length > 0 &&
+            days.map(({ day, rows }) => (
+              <section key={day} className="mb-6">
+                <h2 className="mb-2 px-1 text-sm font-semibold text-muted-foreground">
+                  {day}
+                </h2>
+                <ul className="rounded-lg border bg-card p-1.5">
+                  {rows.map(
+                    ({ call, partner, isMissed, Icon, direction, text }) => (
+                      <li
+                        key={call.id}
+                        className="flex items-center gap-3 rounded-md py-2.5 pl-3 pr-1 transition-colors hover:bg-accent/70 sm:pr-2"
                       >
-                        <Phone />
-                      </IconButton>
-                      <IconButton
-                        label={`Video call ${partner.username}`}
-                        onClick={() => callBack(partner, true)}
-                        disabled={!isConnected}
-                        className="hidden text-muted-foreground sm:inline-flex"
-                      >
-                        <Video />
-                      </IconButton>
-                    </div>
+                        <UserAvatar user={partner} />
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className={cn(
+                              "truncate font-medium",
+                              isMissed && "text-destructive",
+                            )}
+                          >
+                            {partner?.username ?? "Deleted account"}
+                          </p>
+                          <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                            <Icon
+                              className="h-3.5 w-3.5 shrink-0"
+                              aria-hidden
+                            />
+                            <span className="truncate">
+                              {call.type === "video" && "Video · "}
+                              {/* On phones only the arrow, to leave room for the length */}
+                              {direction && (
+                                <span className="sr-only sm:not-sr-only">
+                                  {direction} ·{" "}
+                                </span>
+                              )}
+                              {text}
+                            </span>
+                          </p>
+                        </div>
+                        <p className="shrink-0 text-right text-sm tabular-nums text-muted-foreground">
+                          {formatTime(call.createdAt)}
+                        </p>
+                        {partner && isBlocked(partner.id) && (
+                          <p className="pr-2 text-sm font-medium text-muted-foreground sm:pr-1">
+                            Blocked
+                          </p>
+                        )}
+                        {partner && !isBlocked(partner.id) && (
+                          <div className="flex">
+                            <IconButton
+                              label={`Call ${partner.username}`}
+                              onClick={() => callBack(partner, false)}
+                              disabled={!isConnected}
+                              className="text-muted-foreground"
+                            >
+                              <Phone />
+                            </IconButton>
+                            <IconButton
+                              label={`Video call ${partner.username}`}
+                              onClick={() => callBack(partner, true)}
+                              disabled={!isConnected}
+                              className="hidden text-muted-foreground sm:inline-flex"
+                            >
+                              <Video />
+                            </IconButton>
+                          </div>
+                        )}
+                      </li>
+                    ),
                   )}
-                </li>
-              ))}
-            </ul>
-          )}
+                </ul>
+              </section>
+            ))}
         </div>
       </div>
     </>

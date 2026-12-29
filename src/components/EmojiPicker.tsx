@@ -23,7 +23,7 @@ const EmojiPicker = ({ onEmojiSelect }: EmojiPickerProps) => {
           variant="ghost"
           size="icon"
           aria-label="Add emoji"
-          className="shrink-0 text-muted-foreground"
+          className="shrink-0 rounded-full text-muted-foreground"
         >
           <Smile />
         </Button>
