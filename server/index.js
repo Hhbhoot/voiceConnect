@@ -24,6 +24,8 @@ import uploadRoutes from "./modules/upload/upload.routes.js";
 import pushRoutes from "./modules/push/push.routes.js";
 import { getVapidDetails } from "./modules/push/push.service.js";
 import { InitializeSocket } from "./socket.js";
+import { handleErrors } from "./middleware/errors.js";
+import { startAlerts } from "./service/alerts.service.js";
 import { resetPresence } from "./modules/shared/presence.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -31,6 +33,7 @@ const __dirname = path.dirname(__filename);
 
 // Load environment variables
 dotenv.config();
+const hasAlerts = startAlerts();
 
 const app = express();
 const server = createServer(app);
@@ -85,6 +88,7 @@ app.use("/api/calls", callRoutes);
 app.use("/api/reports", reportRoutes);
 app.use("/api/upload", uploadRoutes);
 app.use("/api/push", pushRoutes);
+app.use(handleErrors);
 
 const PORT = process.env.PORT || 3001;
 
@@ -120,5 +124,10 @@ server.listen(PORT, "0.0.0.0", () => {
     getVapidDetails()
       ? `🔔 Push notifications enabled`
       : `🔕 Push notifications are off: VAPID keys are not set`,
+  );
+  console.log(
+    hasAlerts
+      ? `🚨 Error alerts enabled`
+      : `🚨 Error alerts are off: they need ALERT_EMAIL and email`,
   );
 });
