@@ -1,12 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  Phone,
-  PhoneIncoming,
-  PhoneMissed,
-  PhoneOutgoing,
-  RotateCw,
-  Video,
-} from "lucide-react";
+import { Phone, RotateCw, Video } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import EmptyState from "@/components/EmptyState";
 import IconButton from "@/components/IconButton";
@@ -17,64 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useBlocks } from "@/contexts/BlockContext";
 import { useSocket } from "@/contexts/SocketContext";
-import { formatDay, formatDuration, formatTime } from "@/lib/format";
+import { describeCall, type CallRecord, type Participant } from "@/lib/calls";
+import { formatDay, formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { authService } from "@/services/auth";
-
-interface Participant {
-  id: string;
-  username: string;
-  avatar: string;
-}
-
-interface CallRecord {
-  id: string;
-  caller: Participant | null; // null if the account was deleted
-  recipient: Participant | null;
-  status:
-    | "initiated"
-    | "ringing"
-    | "answered"
-    | "ended"
-    | "missed"
-    | "rejected"
-    | "failed";
-  type: "voice" | "video";
-  duration: number;
-  createdAt: string;
-}
-
-// How a call looks from this user's side
-const describe = (call: CallRecord, ownId?: string) => {
-  const isOutgoing = call.caller?.id === ownId;
-  const partner = isOutgoing ? call.recipient : call.caller;
-  const wasAnswered = call.status === "answered" || call.status === "ended";
-
-  if (wasAnswered) {
-    return {
-      partner,
-      isMissed: false,
-      Icon: isOutgoing ? PhoneOutgoing : PhoneIncoming,
-      direction: isOutgoing ? "Outgoing" : "Incoming",
-      text: formatDuration(call.duration),
-    };
-  }
-  if (isOutgoing) {
-    return {
-      partner,
-      isMissed: false,
-      Icon: PhoneOutgoing,
-      text: call.status === "rejected" ? "Declined" : "No answer",
-    };
-  }
-  const isDeclined = call.status === "rejected";
-  return {
-    partner,
-    isMissed: !isDeclined,
-    Icon: PhoneMissed,
-    text: isDeclined ? "Declined by you" : "Missed",
-  };
-};
 
 const History = () => {
   const [calls, setCalls] = useState<CallRecord[]>([]);
@@ -120,7 +59,7 @@ const History = () => {
     });
 
   const rows = calls
-    .map((call) => ({ call, ...describe(call, ownId) }))
+    .map((call) => ({ call, ...describeCall(call, ownId) }))
     .filter((row) => filter === "all" || row.isMissed);
   // Newest first, as they come from the server
   const days: { day: string; rows: typeof rows }[] = [];

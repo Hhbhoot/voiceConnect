@@ -1,14 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  MessageSquare,
-  Phone,
-  RotateCw,
-  UserPlus,
-  Users,
-  Video,
-} from "lucide-react";
+import { Phone, RotateCw, UserPlus, Users, Video } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import AddContactDialog from "@/components/AddContactDialog";
+import ContactDetails from "@/components/ContactDetails";
 import ContactRequests from "@/components/ContactRequests";
 import EmptyState from "@/components/EmptyState";
 import IconButton from "@/components/IconButton";
@@ -23,9 +17,9 @@ import { Button } from "@/components/ui/button";
 import { useBlocks } from "@/contexts/BlockContext";
 import { useContacts } from "@/contexts/ContactContext";
 import { useSocket } from "@/contexts/SocketContext";
-import { cardGrid } from "@/lib/card-grid";
+import { useIsWide } from "@/hooks/use-is-wide";
 import { cn } from "@/lib/utils";
-import { formatShort } from "@/lib/format";
+import { formatPresence } from "@/lib/format";
 import { authService, type User } from "@/services/auth";
 import { chatState } from "@/services/chat";
 
@@ -41,6 +35,8 @@ const Dashboard = () => {
   const { isBlocked } = useBlocks();
   const { version } = useContacts();
   const navigate = useNavigate();
+  const isWide = useIsWide();
+  const [selectedId, setSelectedId] = useState<string>(); // On wide screens
 
   // The menu button of the person who was just removed or blocked
   const menuButtonRef = useRef<HTMLElement | null>(null);
@@ -134,101 +130,110 @@ const Dashboard = () => {
     { title: "Offline", users: matches.filter((user) => !user.isOnline) },
   ].filter((group) => group.users.length > 0);
 
-  const renderUser = (user: User) => (
-    <li
-      key={user.id}
-      className={cn(
-        cardGrid.item,
-        "flex items-center gap-1 pr-1 transition-colors hover:bg-accent/70 sm:pr-2",
-      )}
-    >
-      <button
-        type="button"
-        onClick={() => openChat(user)}
-        className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+  const selected = contacts.find((user) => user.id === selectedId);
+
+  // Someone is always chosen, until the user chooses. Not changed when others
+  // come online, as that would swap what the user is looking at.
+  const firstId = groups[0]?.users[0]?.id;
+  useEffect(() => {
+    if (!selected && firstId) setSelectedId(firstId);
+  }, [selected, firstId]);
+
+  const renderUser = (user: User) => {
+    const isSelected = isWide && user.id === selectedId;
+    return (
+      <li
+        key={user.id}
+        className={cn(
+          "flex items-center gap-1 rounded-lg transition-colors",
+          isSelected ? "bg-primary/10" : "hover:bg-accent",
+          !isWide && "pr-1 sm:pr-2",
+        )}
       >
-        <UserAvatar user={user} online={user.isOnline} />
-        <span className="min-w-0">
-          <span className="block truncate font-medium">{user.username}</span>
-          <span className="block truncate text-sm text-muted-foreground">
-            {user.isOnline
-              ? "Online"
-              : user.lastSeen
-                ? `Last seen ${formatShort(user.lastSeen)}`
-                : "Offline"}
+        <button
+          type="button"
+          aria-current={isSelected ? "true" : undefined}
+          onClick={() => (isWide ? setSelectedId(user.id) : openChat(user))}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          <UserAvatar user={user} online={user.isOnline} />
+          <span className="min-w-0">
+            <span className="block truncate font-medium">{user.username}</span>
+            <span className="block truncate text-sm text-muted-foreground">
+              {formatPresence(user)}
+            </span>
           </span>
-        </span>
-      </button>
-      <IconButton
-        label={`Message ${user.username}`}
-        onClick={() => openChat(user)}
-        className="hidden text-muted-foreground sm:inline-flex"
-      >
-        <MessageSquare />
-      </IconButton>
-      <IconButton
-        label={`Call ${user.username}`}
-        onClick={() => call(user, false)}
-        disabled={!isConnected}
-        className="text-muted-foreground"
-      >
-        <Phone />
-      </IconButton>
-      <IconButton
-        label={`Video call ${user.username}`}
-        onClick={() => call(user, true)}
-        disabled={!isConnected}
-        className="hidden text-muted-foreground min-[360px]:inline-flex"
-      >
-        <Video />
-      </IconButton>
-      <PersonMenu person={user} isContact onChoose={openPersonDialog} />
-    </li>
-  );
+        </button>
+        {!isWide && (
+          <>
+            <IconButton
+              label={`Call ${user.username}`}
+              onClick={() => call(user, false)}
+              disabled={!isConnected}
+              className="text-muted-foreground"
+            >
+              <Phone />
+            </IconButton>
+            <IconButton
+              label={`Video call ${user.username}`}
+              onClick={() => call(user, true)}
+              disabled={!isConnected}
+              className="hidden text-muted-foreground min-[360px]:inline-flex"
+            >
+              <Video />
+            </IconButton>
+            <PersonMenu person={user} isContact onChoose={openPersonDialog} />
+          </>
+        )}
+      </li>
+    );
+  };
+
+  const prompt = <NotificationPrompt fallback={<InstallPrompt />} />;
 
   return (
-    <>
-      <PageHeader
-        title="Contacts"
-        description={
-          status === "ready" && contacts.length > 0
-            ? `${contacts.filter((user) => user.isOnline).length} of ${contacts.length} online`
-            : undefined
-        }
-      >
-        <Button
-          ref={addButtonRef}
-          size="sm"
-          className="shrink-0"
-          onClick={() => setIsAdding(true)}
+    <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 w-full flex-col lg:w-[22rem] lg:shrink-0 lg:border-r lg:bg-card">
+        <PageHeader
+          title="Contacts"
+          description={
+            status === "ready" && contacts.length > 0
+              ? `${contacts.filter((user) => user.isOnline).length} of ${contacts.length} online`
+              : undefined
+          }
+          className="lg:border-b-0"
         >
-          <UserPlus />
-          Add contact
-        </Button>
-      </PageHeader>
-      <AddContactDialog
-        isOpen={isAdding}
-        onOpenChange={setIsAdding}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          addButtonRef.current?.focus();
-        }}
-      />
-      {personDialogs}
-      <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[100rem] px-4 py-6 sm:px-6">
-          <NotificationPrompt fallback={<InstallPrompt />} />
-          <div className="lg:max-w-md">
-            <SearchInput
-              label="Search contacts"
-              value={searchQuery}
-              onChange={setSearchQuery}
-            />
-          </div>
+          <Button
+            ref={addButtonRef}
+            size={isWide ? "icon" : "sm"}
+            title={isWide ? "Add contact" : undefined}
+            onClick={() => setIsAdding(true)}
+            className="shrink-0"
+          >
+            <UserPlus />
+            <span className="lg:sr-only">Add contact</span>
+          </Button>
+        </PageHeader>
+        <AddContactDialog
+          isOpen={isAdding}
+          onOpenChange={setIsAdding}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            addButtonRef.current?.focus();
+          }}
+        />
+        {personDialogs}
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-4 lg:pb-4 lg:pt-0">
+          {!isWide && prompt}
+          <SearchInput
+            label="Search contacts"
+            value={searchQuery}
+            onChange={setSearchQuery}
+          />
           <ContactRequests />
 
           {status === "loading" && (
-            <div className="mt-6 rounded-lg border bg-card">
+            <div className="mt-6 rounded-lg border bg-card lg:border-0">
               <ListSkeleton />
             </div>
           )}
@@ -261,16 +266,42 @@ const Dashboard = () => {
             </EmptyState>
           )}
           {groups.map((group) => (
-            <section key={group.title} className="mt-6">
+            <section key={group.title} className="mt-6 lg:mt-5">
               <h2 className="mb-2 px-1 text-sm font-semibold text-muted-foreground">
                 {group.title}
               </h2>
-              <ul className={cardGrid.list}>{group.users.map(renderUser)}</ul>
+              <ul className="space-y-0.5 rounded-lg border bg-card p-1.5 lg:-mx-2 lg:border-0 lg:p-0">
+                {group.users.map(renderUser)}
+              </ul>
             </section>
           ))}
         </div>
       </div>
-    </>
+
+      {isWide && (
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-6">
+          {prompt}
+          {selected ? (
+            <ContactDetails
+              // A new person: nothing of the last one stays, also not the focus
+              key={selected.id}
+              person={selected}
+              onMessage={() => openChat(selected)}
+              onCall={(isVideoCall) => call(selected, isVideoCall)}
+              onAction={openPersonDialog}
+            />
+          ) : (
+            status === "ready" && (
+              <EmptyState
+                icon={Users}
+                title="No contact selected"
+                description="Their calls and options appear here."
+              />
+            )
+          )}
+        </div>
+      )}
+    </div>
   );
 };
 
