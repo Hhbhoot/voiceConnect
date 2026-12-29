@@ -45,6 +45,17 @@ export const formatShort = (timestamp: string, now = new Date()) =>
     ? formatTime(timestamp)
     : formatDay(timestamp, now);
 
+// "Online" or "Last seen 14:05"
+export const formatPresence = (user: {
+  isOnline: boolean;
+  lastSeen?: string;
+}) =>
+  user.isOnline
+    ? "Online"
+    : user.lastSeen
+      ? `Last seen ${formatShort(user.lastSeen)}`
+      : "Offline";
+
 // "AK" for "Aisha Khan"
 export const getInitials = (name: string) =>
   name

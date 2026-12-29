@@ -14,7 +14,7 @@ export const MessagesLayout = () => {
     <div className="flex min-h-0 flex-1">
       <div
         className={cn(
-          "min-h-0 w-full flex-col bg-card lg:flex lg:w-80 lg:shrink-0 lg:border-r",
+          "min-h-0 w-full flex-col bg-card lg:flex lg:w-[22rem] lg:shrink-0 lg:border-r",
           isChatOpen ? "hidden" : "flex",
         )}
       >
@@ -36,7 +36,7 @@ export const MessagesLayout = () => {
 
 // Shown beside the list until a conversation is chosen
 export const NoChatSelected = () => (
-  <div className="flex flex-1 items-center justify-center">
+  <div className="flex flex-1 items-center justify-center bg-canvas">
     <EmptyState
       icon={MessageSquare}
       title="Select a conversation"

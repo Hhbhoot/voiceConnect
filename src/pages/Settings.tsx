@@ -41,8 +41,8 @@ const Section = ({
   title: string;
   children: React.ReactNode;
 }) => (
-  <section>
-    <h2 className="mb-2 px-1 text-sm font-medium text-muted-foreground">
+  <section className="gap-8 lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
+    <h2 className="mb-2 px-1 text-sm font-semibold text-muted-foreground lg:pt-4 lg:text-foreground">
       {title}
     </h2>
     <div className="divide-y rounded-lg border bg-card">{children}</div>
@@ -316,7 +316,7 @@ const Settings = () => {
     <>
       <PageHeader title="Settings" />
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-2xl space-y-8 px-4 py-6 sm:px-6">
+        <div className="mx-auto max-w-2xl space-y-8 lg:max-w-[100rem] px-4 py-6 sm:px-6">
           <ProfileSettings />
 
           <Section title="Appearance">

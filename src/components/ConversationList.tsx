@@ -299,12 +299,12 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
 
   return (
     <>
-      <PageHeader title="Messages">
+      <PageHeader title="Messages" className="border-b-0">
         <IconButton label="New message" onClick={() => navigate("/dashboard")}>
           <SquarePen />
         </IconButton>
       </PageHeader>
-      <div className="border-b p-3">
+      <div className="px-4 pb-3 sm:px-6 lg:px-4">
         <SearchInput
           label="Search messages"
           value={searchQuery}
@@ -340,7 +340,7 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
             )}
           </EmptyState>
         )}
-        <ul>
+        <ul className="space-y-0.5 px-2 pb-2">
           {matches.map((conversation) => {
             const { user, lastMessage, unreadCount } = conversation;
             const isActive = conversation._id === activeUserId;
@@ -353,8 +353,8 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
                   aria-current={isActive ? "true" : undefined}
                   onClick={() => navigate("/chat", { state: chatState(user) })}
                   className={cn(
-                    "flex w-full items-center gap-3 px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                    isActive ? "bg-accent" : "hover:bg-accent/60",
+                    "flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    isActive ? "bg-primary/10" : "hover:bg-accent",
                   )}
                 >
                   <UserAvatar user={user} online={user.isOnline && !blocked} />
@@ -363,7 +363,7 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
                       <span
                         className={cn(
                           "truncate",
-                          isUnread ? "font-semibold" : "font-medium",
+                          isUnread ? "font-bold" : "font-semibold",
                         )}
                       >
                         {user.username}

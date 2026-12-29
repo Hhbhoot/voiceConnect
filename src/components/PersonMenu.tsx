@@ -22,12 +22,12 @@ import { useBlocks } from "@/contexts/BlockContext";
 import { useContacts } from "@/contexts/ContactContext";
 import type { Person } from "@/services/contacts";
 
-type Action = "remove" | "block" | "report";
+export type PersonAction = "remove" | "block" | "report";
 
 interface PersonMenuProps {
   person: Person;
   isContact?: boolean;
-  onChoose: (action: Action, person: Person, button: HTMLElement) => void;
+  onChoose: (action: PersonAction, person: Person, button: HTMLElement) => void;
 }
 
 // Remove, block or report someone, see usePersonDialogs
@@ -40,7 +40,7 @@ export const PersonMenu = ({
   const { isSaving: isSavingContact } = useContacts();
   const buttonRef = useRef<HTMLButtonElement>(null);
   // Passed on once the menu is closed, as it moves the focus back
-  const chosenRef = useRef<Action | null>(null);
+  const chosenRef = useRef<PersonAction | null>(null);
 
   return (
     <DropdownMenu>
@@ -50,6 +50,7 @@ export const PersonMenu = ({
           type="button"
           variant="ghost"
           size="icon"
+          className="text-muted-foreground"
           aria-label={`More options for ${person.username}`}
         >
           <MoreVertical />
@@ -105,7 +106,7 @@ export const usePersonDialogs = ({ hasChat = false, onClosed }: Options) => {
   const { remove } = useContacts();
   // The person stays while the dialog fades out
   const [person, setPerson] = useState<Person | null>(null);
-  const [action, setAction] = useState<Action | null>(null);
+  const [action, setAction] = useState<PersonAction | null>(null);
   const buttonRef = useRef<HTMLElement | null>(null);
   const close = () => setAction(null);
   const handleClosed = (event: Event) => {

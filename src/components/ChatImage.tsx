@@ -14,9 +14,16 @@ import { cn } from "@/lib/utils";
 interface ChatImageProps {
   imageUrl: string;
   caption?: string;
+  info: React.ReactNode; // Next to the text
+  pictureInfo: React.ReactNode; // On the photo, if there is no text
 }
 
-const ChatImage = ({ imageUrl, caption }: ChatImageProps) => {
+const ChatImage = ({
+  imageUrl,
+  caption,
+  info,
+  pictureInfo,
+}: ChatImageProps) => {
   const [isOpen, setIsOpen] = useState(false);
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
@@ -36,9 +43,10 @@ const ChatImage = ({ imageUrl, caption }: ChatImageProps) => {
   return (
     <>
       {status === "error" ? (
-        <p className="flex items-center gap-2 px-3 py-2 text-sm">
-          <ImageOff className="h-4 w-4 shrink-0" aria-hidden />
+        <p className="flow-root px-3 py-2 text-sm">
+          <ImageOff className="mr-2 inline h-4 w-4" aria-hidden />
           This photo can't be shown.
+          {!caption && info}
         </p>
       ) : (
         <button
@@ -60,8 +68,12 @@ const ChatImage = ({ imageUrl, caption }: ChatImageProps) => {
         </button>
       )}
       {caption && (
-        <p className="max-w-72 break-words px-3 py-2 text-sm">{caption}</p>
+        <p className="flow-root max-w-72 break-words px-2.5 pb-1 pt-1.5 text-[0.9375rem] leading-snug">
+          {caption}
+          {info}
+        </p>
       )}
+      {!caption && status !== "error" && pictureInfo}
 
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
         <DialogContent className="max-w-4xl gap-4 p-4">

@@ -218,8 +218,8 @@ const ProfileSettings = () => {
   };
 
   return (
-    <section>
-      <h2 className="mb-2 px-1 text-sm font-medium text-muted-foreground">
+    <section className="gap-8 lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <h2 className="mb-2 px-1 text-sm font-semibold text-muted-foreground lg:pt-4 lg:text-foreground">
         Profile
       </h2>
       <div className="divide-y rounded-lg border bg-card">

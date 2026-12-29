@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 import defaultTheme from "tailwindcss/defaultTheme";
 
 export default {
@@ -19,6 +20,13 @@ export default {
       },
     },
     extend: {
+      // Red as text, lighter than the red of buttons in dark mode
+      textColor: {
+        destructive: {
+          DEFAULT: "hsl(var(--destructive-text))",
+          foreground: "hsl(var(--destructive-foreground))",
+        },
+      },
       colors: {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
@@ -57,6 +65,18 @@ export default {
           DEFAULT: "hsl(var(--success))",
           foreground: "hsl(var(--success-foreground))",
         },
+        highlight: "hsl(var(--highlight))",
+        canvas: "hsl(var(--canvas))",
+        brand: {
+          DEFAULT: "hsl(var(--brand))",
+          foreground: "hsl(var(--brand-foreground))",
+          muted: "hsl(var(--brand-muted))",
+          accent: "hsl(var(--brand-accent))",
+        },
+        bubble: {
+          DEFAULT: "hsl(var(--bubble))",
+          foreground: "hsl(var(--bubble-foreground))",
+        },
         warning: {
           DEFAULT: "hsl(var(--warning))",
           foreground: "hsl(var(--warning-foreground))",
@@ -89,7 +109,7 @@ export default {
         },
         "pulse-ring": {
           "0%": { transform: "scale(1)", opacity: "0.5" },
-          "100%": { transform: "scale(1.6)", opacity: "0" },
+          "100%": { transform: "scale(1.35)", opacity: "0" },
         },
       },
       animation: {
@@ -99,5 +119,11 @@ export default {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    // For low windows, such as a phone on its side
+    plugin(({ addVariant }) =>
+      addVariant("short", "@media (max-height: 480px)"),
+    ),
+  ],
 } satisfies Config;

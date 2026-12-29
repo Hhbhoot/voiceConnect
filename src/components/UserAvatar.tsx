@@ -6,19 +6,19 @@ const SIZES = {
   sm: "h-8 w-8 text-xs",
   md: "h-10 w-10 text-sm",
   lg: "h-14 w-14 text-lg",
-  xl: "h-28 w-28 text-4xl",
+  xl: "h-20 w-20 text-2xl",
+  "2xl": "h-32 w-32 text-4xl short:h-20 short:w-20 short:text-2xl",
 };
 
-// All readable with white text
 const COLORS = [
-  "bg-blue-700",
-  "bg-teal-700",
-  "bg-violet-700",
-  "bg-amber-800",
-  "bg-rose-700",
-  "bg-cyan-800",
-  "bg-emerald-800",
-  "bg-slate-600",
+  "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-100",
+  "bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-100",
+  "bg-violet-100 text-violet-800 dark:bg-violet-900 dark:text-violet-100",
+  "bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100",
+  "bg-rose-100 text-rose-800 dark:bg-rose-900 dark:text-rose-100",
+  "bg-sky-100 text-sky-800 dark:bg-sky-900 dark:text-sky-100",
+  "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-100",
+  "bg-orange-100 text-orange-900 dark:bg-orange-900 dark:text-orange-100",
 ];
 
 // The same person always gets the same colour
@@ -55,14 +55,14 @@ const UserAvatar = ({
           <AvatarImage src={user?.avatar} alt="" className="object-cover" />
         )}
         <AvatarFallback
-          className={cn("font-medium text-white", getColor(name))}
+          className={cn("font-semibold", getColor(name))}
           aria-hidden
         >
           {getInitials(name)}
         </AvatarFallback>
       </Avatar>
       {online && (
-        <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-success ring-2 ring-card" />
+        <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-card" />
       )}
     </div>
   );

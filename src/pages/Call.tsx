@@ -368,7 +368,7 @@ const CallScreen = ({
   const showsRemoteVideo = isVideoCall && callStatus === "connected";
 
   return (
-    <main className="dark fixed inset-0 flex flex-col bg-background text-white">
+    <main className="dark fixed inset-0 flex flex-col bg-[radial-gradient(circle_at_50%_15%,hsl(248_48%_28%),hsl(243_46%_13%)_65%)] text-white">
       <ConnectionBanner />
       <audio ref={remoteAudioRef} autoPlay />
 
@@ -384,7 +384,7 @@ const CallScreen = ({
                 !showsRemoteVideo && "invisible",
               )}
             />
-            <div className="absolute right-4 top-4 z-10 aspect-[3/4] w-24 overflow-hidden rounded-lg bg-slate-800 shadow-lg sm:aspect-video sm:w-52">
+            <div className="absolute right-4 top-4 z-10 aspect-[3/4] w-24 overflow-hidden rounded-2xl bg-slate-800 shadow-lg ring-1 ring-white/15 sm:aspect-video sm:w-52">
               <video
                 ref={localVideoRef}
                 autoPlay
@@ -407,7 +407,7 @@ const CallScreen = ({
         )}
 
         {showsRemoteVideo ? (
-          <div className="absolute left-4 top-4 rounded-md bg-black/50 px-3 py-2">
+          <div className="absolute left-4 top-4 rounded-lg bg-black/50 px-4 py-2.5">
             <h1 className="text-sm font-medium">{targetUser.username}</h1>
             <p className="text-sm tabular-nums text-white/70">{statusText}</p>
           </div>
@@ -417,9 +417,9 @@ const CallScreen = ({
               {callStatus === "connecting" && (
                 <span className="absolute inset-0 rounded-full bg-white/40 motion-safe:animate-pulse-ring" />
               )}
-              <UserAvatar user={targetUser} size="xl" />
+              <UserAvatar user={targetUser} size="2xl" />
             </div>
-            <h1 className="mt-8 text-2xl font-semibold">
+            <h1 className="mt-8 text-3xl font-semibold tracking-tight short:mt-5 short:text-2xl">
               {targetUser.username}
             </h1>
             <p
@@ -432,7 +432,7 @@ const CallScreen = ({
         )}
       </div>
 
-      <div className="flex shrink-0 justify-center gap-2 px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-6 sm:gap-4">
+      <div className="flex shrink-0 justify-center gap-2 px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-6 sm:gap-4 short:pb-4 short:pt-3">
         <Control
           icon={isMuted ? MicOff : Mic}
           label={isMuted ? "Unmute" : "Mute"}

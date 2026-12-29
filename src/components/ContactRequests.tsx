@@ -15,14 +15,14 @@ interface SectionProps {
 const Section = ({ title, people, children }: SectionProps) =>
   people.length > 0 && (
     <section className="mt-6">
-      <h2 className="mb-2 px-1 text-sm font-medium text-muted-foreground">
+      <h2 className="mb-2 px-1 text-sm font-semibold text-muted-foreground">
         {title}
       </h2>
       <ul className="divide-y rounded-lg border bg-card">
         {people.map((person) => (
           <li
             key={person.id}
-            className="flex items-center gap-3 py-3 pl-4 pr-2 sm:pr-3"
+            className="flex items-center gap-3 py-3 pl-4 pr-2 sm:pr-3 lg:pl-3 lg:pr-1"
           >
             <UserAvatar user={person} />
             <span className="min-w-0 flex-1 truncate font-medium">
@@ -109,7 +109,7 @@ const ContactRequests = () => {
               onClick={run(accept, person)}
             >
               <Check />
-              <span className="hidden sm:inline">Accept</span>
+              <span className="hidden sm:inline lg:hidden">Accept</span>
             </Button>
             <Button
               size="sm"
@@ -119,7 +119,7 @@ const ContactRequests = () => {
               onClick={run(decline, person)}
             >
               <X />
-              <span className="hidden sm:inline">Decline</span>
+              <span className="hidden sm:inline lg:hidden">Decline</span>
             </Button>
             <PersonMenu person={person} onChoose={open} />
           </div>
