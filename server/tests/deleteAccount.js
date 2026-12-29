@@ -10,6 +10,7 @@ import {
   events,
   getDatabaseUrl,
   request,
+  signUpWithCode,
   startServer,
   stopServer,
   wait,
@@ -21,18 +22,8 @@ let alice, bob, carol, email, storage, storageStatus, database;
 let deletedFiles = [];
 let round = 0;
 
-const create = async (username) => {
-  const response = await request("/api/auth/register", {
-    ip: `203.0.113.${round}`,
-    body: {
-      username,
-      email: `${username}@example.com`,
-      password: "secret12",
-      gender: "other",
-    },
-  });
-  return response.json();
-};
+const create = (username) =>
+  signUpWithCode(emails, username, { ip: `203.0.113.${round}` });
 const remove = (account, password = "secret12") =>
   request("/api/users/me/delete", { token: account.token, body: { password } });
 const send = (socket, partner, message) =>

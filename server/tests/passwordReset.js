@@ -12,6 +12,7 @@ import {
   getDatabaseUrl,
   request,
   signUp,
+  signUpWithCode,
   startServer,
   stopServer,
   wait,
@@ -78,7 +79,11 @@ beforeEach(async () => {
   round += 1;
   emailStatus = 200;
   email = `Person${round}@example.com`;
-  user = await (await signUp(`person${round}`, email)).json();
+  user = await signUpWithCode(emails, `person${round}`, {
+    email,
+    ip: `203.0.113.${round}`,
+  });
+  emails.length = 0;
 });
 
 after(async () => {

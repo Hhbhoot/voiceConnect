@@ -30,6 +30,9 @@ export interface RegisterData {
 // The link from a "forgot password" email has expired or was already used
 export class InvalidLinkError extends Error {}
 
+// Signed up, but did not enter the code from the email yet
+export class EmailNotConfirmedError extends Error {}
+
 const post = async (path: string, body: unknown) => {
   const response = await fetch(`${API_URL}/auth/${path}`, {
     method: "POST",
@@ -40,6 +43,9 @@ const post = async (path: string, body: unknown) => {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (data.code === "INVALID_LINK") throw new InvalidLinkError(data.error);
+    if (data.code === "EMAIL_NOT_CONFIRMED") {
+      throw new EmailNotConfirmedError(data.error);
+    }
     throw new Error(data.error);
   }
   return data;
@@ -53,8 +59,22 @@ class AuthService {
     return this.startSession("login", { email, password });
   }
 
-  register(registerData: RegisterData): Promise<AuthResponse> {
-    return this.startSession("register", registerData);
+  // Null if the person first has to confirm their email address with a code
+  async register(registerData: RegisterData): Promise<AuthResponse | null> {
+    const answer = await post("register", registerData);
+    return answer.needsConfirmation ? null : this.saveSession(answer);
+  }
+
+  confirmEmail(
+    email: string,
+    password: string,
+    code: string,
+  ): Promise<AuthResponse> {
+    return this.startSession("confirm-email", { email, password, code });
+  }
+
+  resendCode(email: string, password: string): Promise<void> {
+    return post("resend-code", { email, password });
   }
 
   // Emails a link, if there is an account with this address
@@ -70,7 +90,10 @@ class AuthService {
     path: string,
     body: unknown,
   ): Promise<AuthResponse> {
-    const session: AuthResponse = await post(path, body);
+    return this.saveSession(await post(path, body));
+  }
+
+  private saveSession(session: AuthResponse): AuthResponse {
     localStorage.setItem("user", JSON.stringify(session.user));
     localStorage.setItem("token", session.token);
     return session;

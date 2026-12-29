@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AuthLayout from "@/components/AuthLayout";
+import ConfirmEmail from "@/components/ConfirmEmail";
 import PasswordInput from "@/components/PasswordInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -65,6 +66,7 @@ const Register = () => {
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState<Errors>({});
   const [isLoading, setIsLoading] = useState(false);
+  const [isConfirming, setIsConfirming] = useState(false);
   const navigate = useNavigate();
   const { connectSocket } = useSocket();
 
@@ -100,6 +102,10 @@ const Register = () => {
         password: form.password,
         gender: form.gender,
       });
+      if (!result) {
+        setIsConfirming(true);
+        return;
+      }
       connectSocket(result.user);
       navigate("/dashboard");
     } catch (error) {
@@ -108,6 +114,17 @@ const Register = () => {
       setIsLoading(false);
     }
   };
+
+  if (isConfirming) {
+    return (
+      <ConfirmEmail
+        email={form.email.trim()}
+        password={form.password}
+        backLabel="Change my details"
+        onBack={() => setIsConfirming(false)}
+      />
+    );
+  }
 
   return (
     <AuthLayout

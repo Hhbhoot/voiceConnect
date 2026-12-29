@@ -1,19 +1,21 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AuthLayout from "@/components/AuthLayout";
+import ConfirmEmail from "@/components/ConfirmEmail";
 import PasswordInput from "@/components/PasswordInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useSocket } from "@/contexts/SocketContext";
 import { describeError } from "@/lib/errors";
-import { authService } from "@/services/auth";
+import { EmailNotConfirmedError, authService } from "@/services/auth";
 
 const Login = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [isConfirming, setIsConfirming] = useState(false);
   const navigate = useNavigate();
   const { connectSocket } = useSocket();
 
@@ -26,11 +28,23 @@ const Login = () => {
       connectSocket(result.user);
       navigate("/dashboard");
     } catch (error) {
-      setError(describeError(error));
+      if (error instanceof EmailNotConfirmedError) setIsConfirming(true);
+      else setError(describeError(error));
     } finally {
       setIsLoading(false);
     }
   };
+
+  if (isConfirming) {
+    return (
+      <ConfirmEmail
+        email={email.trim()}
+        password={password}
+        backLabel="Back to sign in"
+        onBack={() => setIsConfirming(false)}
+      />
+    );
+  }
 
   return (
     <AuthLayout

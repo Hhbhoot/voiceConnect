@@ -39,6 +39,30 @@ export const signUp = (username, email = `${username}@example.com`) =>
     body: { username, email, password: "secret12", gender: "other" },
   });
 
+// Signs up where emails can be sent, and enters the code. `emails` is the list
+// the test's email service adds to.
+export const signUpWithCode = async (
+  emails,
+  username,
+  { email = `${username}@example.com`, ip } = {},
+) => {
+  const account = { email, password: "secret12" };
+  const signedUp = await request("/api/auth/register", {
+    ip,
+    body: { username, gender: "other", ...account },
+  });
+  assert.equal(signedUp.status, 202);
+  const { subject } = emails.findLast(
+    ({ to, subject }) => to[0] === email.toLowerCase() && /code/.test(subject),
+  );
+  const confirmed = await request("/api/auth/confirm-email", {
+    ip,
+    body: { ...account, code: subject.slice(0, 6) },
+  });
+  assert.equal(confirmed.status, 201);
+  return confirmed.json();
+};
+
 // Makes these people contacts of each other
 export const befriend = async (...accounts) => {
   for (const [i, account] of accounts.entries()) {

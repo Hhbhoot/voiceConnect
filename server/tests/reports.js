@@ -10,7 +10,7 @@ import {
   connect,
   getDatabaseUrl,
   request,
-  signUp,
+  signUpWithCode,
   startServer,
   stopServer,
   wait,
@@ -44,9 +44,9 @@ after(async () => {
 
 beforeEach(async () => {
   round += 1;
+  alice = await signUpWithCode(emails, `alice${round}`);
+  bob = await signUpWithCode(emails, `bobby${round}`);
   emails.length = 0;
-  alice = await (await signUp(`alice${round}`)).json();
-  bob = await (await signUp(`bobby${round}`)).json();
 });
 
 const send = (socket, partner, content) =>

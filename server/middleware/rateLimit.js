@@ -10,18 +10,18 @@ const createLimiter = (options) =>
     ...options,
   });
 
+const emailOf = (req) =>
+  String(req.body?.email ?? "")
+    .slice(0, 254)
+    .toLowerCase();
+
 // Password guessing against one account. The key includes the IP so that an
 // attacker cannot lock the real owner out from elsewhere.
 export const loginAccountLimiter = createLimiter({
   windowMs: 15 * MINUTE,
   limit: 10,
   skipSuccessfulRequests: true,
-  keyGenerator: (req) => {
-    const email = String(req.body?.email ?? "")
-      .slice(0, 254)
-      .toLowerCase();
-    return `${ipKeyGenerator(req.ip)}|${email}`;
-  },
+  keyGenerator: (req) => `${ipKeyGenerator(req.ip)}|${emailOf(req)}`,
   message: { error: "Too many login attempts. Please try again later." },
 });
 
@@ -38,6 +38,23 @@ export const registerLimiter = createLimiter({
   windowMs: 60 * MINUTE,
   limit: 20,
   message: { error: "Too many signup attempts. Please try again later." },
+});
+
+// Emails with a code to one address, whoever asks for them. Also limits how many
+// codes can be tried, as each allows a few attempts.
+export const confirmationEmailLimiter = createLimiter({
+  windowMs: 60 * MINUTE,
+  limit: 10,
+  skipFailedRequests: true,
+  keyGenerator: emailOf,
+  message: { error: "Too many emails were sent. Please try again in an hour." },
+});
+
+// Guessing codes and passwords of sign-ups
+export const confirmEmailLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: 30,
+  message: { error: "Too many attempts. Please try again later." },
 });
 
 // Sending many emails, to one person or to many

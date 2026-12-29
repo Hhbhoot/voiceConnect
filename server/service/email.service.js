@@ -48,6 +48,29 @@ const paragraph = (text) => `<p style="margin:0 0 16px">${text}</p>`;
 // These emails leave out the username: people choose it themselves and could
 // use it to put their own text into our emails.
 
+export const sendConfirmationEmail = (to, code) =>
+  send({
+    to,
+    subject: `${code} is your VoiceConnect code`,
+    text: `Enter this code in VoiceConnect to confirm your email address:
+
+${code}
+
+It works for 1 hour. Never give it to anyone else.
+
+If you did not sign up for VoiceConnect, ignore this email.`,
+    html: layout(
+      paragraph(
+        "Enter this code in VoiceConnect to confirm your email address:",
+      ) +
+        `<p style="margin:24px 0;font-size:32px;font-weight:600;letter-spacing:4px">${code}</p>` +
+        paragraph("It works for 1 hour. Never give it to anyone else.") +
+        paragraph(
+          "If you did not sign up for VoiceConnect, ignore this email.",
+        ),
+    ),
+  });
+
 export const sendPasswordResetEmail = (to, link) =>
   send({
     to,

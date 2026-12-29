@@ -1,6 +1,8 @@
 import { ZodError } from "zod";
 import User from "../user/user.model.js";
 import { loginSchema, registerSchema } from "./auth.schema.js";
+import { isEmailAvailable } from "../../service/email.service.js";
+import { findSignup, forgetSignup, startSignup } from "./signup.service.js";
 import { createToken } from "./token.js";
 
 export const login = async (req, res) => {
@@ -14,6 +16,12 @@ export const login = async (req, res) => {
 
     // Find user by username
     const user = await User.findByEmail(email);
+    if (!user && (await findSignup(email, password))) {
+      return res.status(403).json({
+        error: "Confirm your email address first",
+        code: "EMAIL_NOT_CONFIRMED",
+      });
+    }
     if (!user) {
       return res.status(401).json({ error: "Invalid email or password" });
     }
@@ -69,6 +77,30 @@ export const register = async (req, res) => {
       return res.status(400).json({ error: "Email already exists" });
     }
 
+    // Without a way to send emails, people can sign up without confirming
+    if (isEmailAvailable()) {
+      if (await User.exists({ username: username.trim() })) {
+        return res
+          .status(400)
+          .json({ error: "This username is already taken" });
+      }
+      try {
+        await startSignup({
+          email,
+          username: username.trim(),
+          password,
+          gender,
+        });
+      } catch (error) {
+        console.error("Confirmation email error:", error.message);
+        return res.status(503).json({
+          error:
+            "We could not send an email to this address. Check it, or try again later.",
+        });
+      }
+      return res.status(202).json({ needsConfirmation: true });
+    }
+
     // Create new user
     const user = new User({
       username: username.trim(),
@@ -78,6 +110,7 @@ export const register = async (req, res) => {
     });
 
     await user.save();
+    await forgetSignup(email); // From when emails could be sent
 
     console.log(`✅ New user registered: ${user._id}`);
 
