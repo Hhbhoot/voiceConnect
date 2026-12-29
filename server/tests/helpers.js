@@ -9,6 +9,21 @@ import { MongoMemoryServer } from "mongodb-memory-server-core";
 import { io } from "socket.io-client";
 
 export const JWT_SECRET = "test-only-secret";
+// The server also reads .env: without these, tests could use real accounts
+const NO_SERVICES = Object.fromEntries(
+  [
+    "ALERT_EMAIL",
+    "BREVO_API_KEY",
+    "CLOUDINARY_API_KEY",
+    "CLOUDINARY_API_SECRET",
+    "CLOUDINARY_CLOUD_NAME",
+    "EMAIL_FROM",
+    "REPORT_EMAIL",
+    "VAPID_PRIVATE_KEY",
+    "VAPID_PUBLIC_KEY",
+    "VAPID_SUBJECT",
+  ].map((name) => [name, ""]),
+);
 const sockets = [];
 let mongo, server, base;
 
@@ -119,6 +134,8 @@ export const getDatabaseUrl = () => mongo.getUri("voiceconnect-test");
 export const getDatabaseProcess = () =>
   mongo.instanceInfo.instance.mongodProcess;
 
+export const getServerProcess = () => server;
+
 export const getBaseUrl = () => base;
 
 export const startServer = async (env = {}) => {
@@ -133,6 +150,7 @@ export const startServer = async (env = {}) => {
       JWT_SECRET,
       TRUST_PROXY_HOPS: "1", // lets tests choose a client IP
       MONGODB_URI: getDatabaseUrl(),
+      ...NO_SERVICES,
       ...env,
     },
     stdio: "ignore",
