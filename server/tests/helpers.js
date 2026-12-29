@@ -51,7 +51,7 @@ export const signUpWithCode = async (
     ip,
     body: { username, gender: "other", ...account },
   });
-  assert.equal(signedUp.status, 202);
+  assert.equal(signedUp.status, 403);
   const { subject } = emails.findLast(
     ({ to, subject }) => to[0] === email.toLowerCase() && /code/.test(subject),
   );

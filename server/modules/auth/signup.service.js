@@ -28,6 +28,18 @@ const newCode = (email) => {
   };
 };
 
+// Saves the code once it was sent: if that fails, the one the person already has
+// goes on working. Without an answer in time it may have been sent.
+const sendAndSave = async (email, code, save) => {
+  try {
+    await sendConfirmationEmail(email, code);
+  } catch (error) {
+    if (error.name === "TimeoutError") await save();
+    throw error;
+  }
+  await save();
+};
+
 // Remembers who signed up and emails them a code
 export const startSignup = async ({
   email: writtenEmail,
@@ -37,18 +49,16 @@ export const startSignup = async ({
 }) => {
   const email = writtenEmail.toLowerCase();
   const { code, fields } = newCode(email);
-  await Signup.findOneAndUpdate(
-    { email },
-    {
-      username,
-      gender,
-      password: await bcrypt.hash(password, 12),
-      expiresAt: new Date(Date.now() + SIGNUP_LIFETIME),
-      ...fields,
-    },
-    { upsert: true },
+  const signup = {
+    username,
+    gender,
+    password: await bcrypt.hash(password, 12),
+    expiresAt: new Date(Date.now() + SIGNUP_LIFETIME),
+    ...fields,
+  };
+  await sendAndSave(email, code, () =>
+    Signup.findOneAndUpdate({ email }, signup, { upsert: true }),
   );
-  await sendConfirmationEmail(email, code);
 };
 
 // The unconfirmed sign-up with this address and password, or null. The code
@@ -67,11 +77,13 @@ export const findSignup = async (email, password) => {
 // Replaces the code. Does nothing if the person signed up again meanwhile.
 export const sendNewCode = async (signup) => {
   const { code, fields } = newCode(signup.email);
-  const updated = await Signup.updateOne(
-    { _id: signup._id, password: signup.password },
-    { $set: fields },
+  await sendAndSave(signup.email, code, () =>
+    Signup.updateOne(
+      { _id: signup._id, password: signup.password },
+      // The sign-up lasts at least as long as the code
+      { $set: fields, $max: { expiresAt: fields.codeExpiresAt } },
+    ),
   );
-  if (updated.matchedCount) await sendConfirmationEmail(signup.email, code);
 };
 
 // Whether this is the current code. Counts first, so that trying many at the

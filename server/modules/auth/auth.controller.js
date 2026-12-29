@@ -47,7 +47,23 @@ export const login = async (req, res) => {
   }
 };
 
-export const register = async (req, res) => {
+const refuseRegistration = (res, error) => {
+  if (error instanceof ZodError) {
+    return res.status(400).json({ error: error.issues[0].message });
+  }
+  if (error.code === 11000) {
+    return res.status(400).json({
+      error: error.keyPattern?.username
+        ? "This username is already taken"
+        : "Email already exists",
+    });
+  }
+  console.error("Registration error:", error);
+  res.status(500).json({ error: "Registration failed" });
+};
+
+// Before register, so that a request that is refused does not count as an email
+export const checkRegistration = async (req, res, next) => {
   try {
     const safeUser = registerSchema.parse(req.body);
 
@@ -77,20 +93,24 @@ export const register = async (req, res) => {
       return res.status(400).json({ error: "Email already exists" });
     }
 
+    if (await User.exists({ username })) {
+      return res.status(400).json({ error: "This username is already taken" });
+    }
+    req.registration = { username, password, gender, email };
+    next();
+  } catch (error) {
+    refuseRegistration(res, error);
+  }
+};
+
+export const register = async (req, res) => {
+  try {
+    const { username, password, gender, email } = req.registration;
+
     // Without a way to send emails, people can sign up without confirming
     if (isEmailAvailable()) {
-      if (await User.exists({ username: username.trim() })) {
-        return res
-          .status(400)
-          .json({ error: "This username is already taken" });
-      }
       try {
-        await startSignup({
-          email,
-          username: username.trim(),
-          password,
-          gender,
-        });
+        await startSignup(req.registration);
       } catch (error) {
         console.error("Confirmation email error:", error.message);
         return res.status(503).json({
@@ -98,16 +118,15 @@ export const register = async (req, res) => {
             "We could not send an email to this address. Check it, or try again later.",
         });
       }
-      return res.status(202).json({ needsConfirmation: true });
+      // The text is for older versions of the website, which do not know the code
+      return res.status(403).json({
+        error: "We sent you a code. Reload this page and sign in to enter it.",
+        code: "EMAIL_NOT_CONFIRMED",
+      });
     }
 
     // Create new user
-    const user = new User({
-      username: username.trim(),
-      password,
-      gender,
-      email,
-    });
+    const user = new User({ username, password, gender, email });
 
     await user.save();
     await forgetSignup(email); // From when emails could be sent
@@ -119,17 +138,6 @@ export const register = async (req, res) => {
       token: createToken(user),
     });
   } catch (error) {
-    if (error instanceof ZodError) {
-      return res.status(400).json({ error: error.issues[0].message });
-    }
-    if (error.code === 11000) {
-      return res.status(400).json({
-        error: error.keyPattern?.username
-          ? "This username is already taken"
-          : "Email already exists",
-      });
-    }
-    console.error("Registration error:", error);
-    res.status(500).json({ error: "Registration failed" });
+    refuseRegistration(res, error);
   }
 };

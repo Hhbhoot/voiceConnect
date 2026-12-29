@@ -41,11 +41,11 @@ const ConfirmEmail = ({
   }, [isPausing]);
 
   const run = async (action: () => Promise<void>) => {
-    setError("");
     setNotice("");
     setIsBusy(true);
     try {
       await action();
+      setError(""); // Only now: the page would move under the pointer
     } catch (error) {
       setError(describeError(error));
     } finally {
@@ -130,7 +130,8 @@ const ConfirmEmail = ({
       <p className="mt-3 text-sm">
         <button
           type="button"
-          onClick={onBack}
+          onClick={() => !isBusy && onBack()}
+          aria-disabled={isBusy}
           className="font-medium text-foreground underline underline-offset-4"
         >
           {backLabel}

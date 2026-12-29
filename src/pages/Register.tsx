@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/select";
 import { useSocket } from "@/contexts/SocketContext";
 import { describeError } from "@/lib/errors";
-import { authService } from "@/services/auth";
+import { EmailNotConfirmedError, authService } from "@/services/auth";
 
 const EMPTY_FORM = {
   username: "",
@@ -102,14 +102,11 @@ const Register = () => {
         password: form.password,
         gender: form.gender,
       });
-      if (!result) {
-        setIsConfirming(true);
-        return;
-      }
       connectSocket(result.user);
       navigate("/dashboard");
     } catch (error) {
-      setErrors({ form: describeError(error) });
+      if (error instanceof EmailNotConfirmedError) setIsConfirming(true);
+      else setErrors({ form: describeError(error) });
     } finally {
       setIsLoading(false);
     }

@@ -9,6 +9,7 @@ export interface User {
   username: string;
   avatar: string;
   isOnline: boolean;
+  isContact?: boolean; // Only in the list of conversations
   gender?: string;
   lastSeen?: string;
   totalCalls?: number;
@@ -59,10 +60,9 @@ class AuthService {
     return this.startSession("login", { email, password });
   }
 
-  // Null if the person first has to confirm their email address with a code
-  async register(registerData: RegisterData): Promise<AuthResponse | null> {
-    const answer = await post("register", registerData);
-    return answer.needsConfirmation ? null : this.saveSession(answer);
+  // Throws EmailNotConfirmedError if the person now has to enter a code
+  register(registerData: RegisterData): Promise<AuthResponse> {
+    return this.startSession("register", registerData);
   }
 
   confirmEmail(
@@ -90,10 +90,7 @@ class AuthService {
     path: string,
     body: unknown,
   ): Promise<AuthResponse> {
-    return this.saveSession(await post(path, body));
-  }
-
-  private saveSession(session: AuthResponse): AuthResponse {
+    const session: AuthResponse = await post(path, body);
     localStorage.setItem("user", JSON.stringify(session.user));
     localStorage.setItem("token", session.token);
     return session;

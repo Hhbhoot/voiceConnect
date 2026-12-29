@@ -43,7 +43,9 @@ const AuthLayout = ({ title, description, children }: AuthLayoutProps) => (
       <div className="mx-auto w-full max-w-sm">
         <Logo className="mb-10 lg:hidden" />
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        <p className="mt-1.5 text-muted-foreground">{description}</p>
+        <p className="mt-1.5 text-muted-foreground [overflow-wrap:anywhere]">
+          {description}
+        </p>
         <div className="mt-8">{children}</div>
       </div>
     </main>

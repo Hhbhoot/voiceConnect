@@ -4,7 +4,14 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import http from "node:http";
 import mongoose from "mongoose";
-import { getDatabaseUrl, request, startServer, stopServer } from "./helpers.js";
+import {
+  getBaseUrl,
+  getDatabaseUrl,
+  request,
+  startServer,
+  stopServer,
+  wait,
+} from "./helpers.js";
 
 const emails = [];
 let service, emailStatus, database, person;
@@ -73,8 +80,8 @@ beforeEach(() => {
 
 test("the account exists once the code is entered", async () => {
   const response = await register();
-  assert.equal(response.status, 202);
-  assert.deepEqual(await response.json(), { needsConfirmation: true });
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).code, "EMAIL_NOT_CONFIRMED");
   assert.equal(await users(), 0);
 
   const [email] = inbox();
@@ -151,7 +158,7 @@ test("the code only works with the password it was made for", async () => {
 
 test("an unconfirmed sign-up does not keep the username", async () => {
   await register({ email: `typo${round}@example.com` });
-  assert.equal((await register()).status, 202);
+  assert.equal((await register()).status, 403);
   assert.equal((await confirm(lastCode())).status, 201);
 
   // The other one is too late
@@ -175,7 +182,7 @@ test("a sign-up ends after a day", async () => {
     { $set: { expiresAt: new Date(Date.now() - 1) } },
   );
   assert.equal((await confirm(lastCode())).status, 404);
-  assert.equal((await register()).status, 202);
+  assert.equal((await register()).status, 403);
 });
 
 test("a failed email is told, and the person can try again", async () => {
@@ -184,12 +191,13 @@ test("a failed email is told, and the person can try again", async () => {
   assert.equal(response.status, 503);
   assert.match((await response.json()).error, /could not send an email/);
   emailStatus = 200;
-  assert.equal((await register()).status, 202);
+  assert.equal((await register()).status, 403);
+  const code = lastCode();
   emailStatus = 500;
   assert.equal((await resend()).status, 500);
-  emailStatus = 200;
-  assert.equal((await resend()).status, 200);
-  assert.equal((await confirm(lastCode())).status, 201);
+  assert.equal((await register()).status, 503);
+  // Nothing new was sent, so the code the person has still works
+  assert.equal((await confirm(code)).status, 201);
 });
 
 test("emails to one address are limited, from anywhere", async () => {
@@ -198,9 +206,58 @@ test("emails to one address are limited, from anywhere", async () => {
       ip: `198.51.100.${i}`,
       body: { ...person, gender: "other" },
     });
-  for (let i = 0; i < 10; i++) assert.equal((await ask(i)).status, 202);
+  for (let i = 0; i < 10; i++) assert.equal((await ask(i)).status, 403);
   assert.equal((await ask(11)).status, 429);
   assert.equal(inbox().length, 10);
+});
+
+test("emails that fail or are not waited for count too", async () => {
+  await register();
+  emailStatus = 500;
+  for (let i = 0; i < 4; i++) assert.equal((await resend()).status, 500);
+  emailStatus = 200;
+  for (let i = 0; i < 5; i++) {
+    const controller = new AbortController();
+    const aborted = fetch(`${getBaseUrl()}/api/auth/resend-code`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(person),
+      signal: controller.signal,
+    });
+    setTimeout(() => controller.abort(), 100);
+    await aborted.catch(() => {});
+  }
+  await wait(300);
+  assert.equal((await resend()).status, 429);
+  // Requests that are refused before do not count
+  const other = { ...person, email: `x${person.email}` };
+  for (let i = 0; i < 5; i++) {
+    const response = await register({ email: other.email, username: "a" });
+    assert.equal(response.status, 400);
+  }
+  assert.equal((await register(other)).status, 403);
+});
+
+test("confirming twice says to sign in", async () => {
+  await register();
+  const code = lastCode();
+  const answers = await Promise.all([confirm(code), confirm(code)]);
+  const refused = answers.find(({ status }) => status !== 201);
+  assert.ok(answers.some(({ status }) => status === 201));
+  assert.match((await refused.json()).error, /Sign in/);
+  assert.match((await (await confirm(code)).json()).error, /Sign in/);
+  assert.equal(await users(), 1);
+});
+
+test("the sign-up lasts as long as its newest code", async () => {
+  await register();
+  await signups().updateOne(
+    { email: person.email.toLowerCase() },
+    { $set: { expiresAt: new Date(Date.now() + 60000) } },
+  );
+  await resend();
+  const { expiresAt, codeExpiresAt } = await stored();
+  assert.ok(expiresAt >= codeExpiresAt);
 });
 
 test("invalid requests are refused", async () => {
@@ -212,4 +269,8 @@ test("invalid requests are refused", async () => {
   const query = await confirm("000000", { email: { $ne: null } });
   assert.equal(query.status, 400);
   assert.equal((await register({ username: "  a  " })).status, 400);
+  for (const path of ["register", "resend-code", "login"]) {
+    const response = await post(path, { email: { toString: "x" } });
+    assert.equal(response.status, 400, path);
+  }
 });

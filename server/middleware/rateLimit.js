@@ -1,4 +1,5 @@
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
+import { isEmailAvailable } from "../service/email.service.js";
 
 const MINUTE = 60 * 1000;
 
@@ -11,9 +12,9 @@ const createLimiter = (options) =>
   });
 
 const emailOf = (req) =>
-  String(req.body?.email ?? "")
-    .slice(0, 254)
-    .toLowerCase();
+  typeof req.body?.email === "string"
+    ? req.body.email.slice(0, 254).toLowerCase()
+    : "";
 
 // Password guessing against one account. The key includes the IP so that an
 // attacker cannot lock the real owner out from elsewhere.
@@ -41,11 +42,12 @@ export const registerLimiter = createLimiter({
 });
 
 // Emails with a code to one address, whoever asks for them. Also limits how many
-// codes can be tried, as each allows a few attempts.
+// codes can be tried, as each allows a few attempts. Use after the checks of the
+// request: whatever gets here counts, also if sending fails.
 export const confirmationEmailLimiter = createLimiter({
   windowMs: 60 * MINUTE,
   limit: 10,
-  skipFailedRequests: true,
+  skip: () => !isEmailAvailable(),
   keyGenerator: emailOf,
   message: { error: "Too many emails were sent. Please try again in an hour." },
 });
