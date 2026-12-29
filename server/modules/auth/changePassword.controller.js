@@ -7,7 +7,7 @@ import {
   sendPasswordChangedEmail,
 } from "../../service/email.service.js";
 import { changePasswordSchema } from "./auth.schema.js";
-import { createToken } from "./token.js";
+import { createToken, sameTokenVersion } from "./token.js";
 
 export const changePassword = async (req, res) => {
   try {
@@ -24,7 +24,7 @@ export const changePassword = async (req, res) => {
 
     // Saved only if no other change of password came first
     const updated = await User.findOneAndUpdate(
-      { _id: user._id, tokenVersion: user.tokenVersion },
+      { _id: user._id, ...sameTokenVersion(user) },
       {
         $set: { password: await bcrypt.hash(newPassword, 12) },
         $inc: { tokenVersion: 1 }, // Signs out the other devices

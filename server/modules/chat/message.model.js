@@ -48,7 +48,7 @@ const messageSchema = new mongoose.Schema(
       originalName: String,
       mimeType: String,
       size: Number,
-      url: String,
+      url: { type: String, maxlength: [500, "This file cannot be sent"] },
       publicId: String,
       caption: String,
       duration: Number, // Voice messages, in seconds

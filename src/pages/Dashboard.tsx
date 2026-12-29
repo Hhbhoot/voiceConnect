@@ -21,9 +21,11 @@ import SearchInput from "@/components/SearchInput";
 import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { useBlocks } from "@/contexts/BlockContext";
+import { useContacts } from "@/contexts/ContactContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { formatShort } from "@/lib/format";
 import { authService, type User } from "@/services/auth";
+import { chatState } from "@/services/chat";
 
 const Dashboard = () => {
   const [users, setUsers] = useState<User[]>([]);
@@ -35,6 +37,7 @@ const Dashboard = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const { socket, isConnected } = useSocket();
   const { isBlocked } = useBlocks();
+  const { version } = useContacts();
   const navigate = useNavigate();
 
   // The menu button of the person who was just removed or blocked
@@ -69,7 +72,7 @@ const Dashboard = () => {
   // Also after reconnecting, as changes may have been missed
   useEffect(() => {
     loadUsers();
-  }, [isConnected]);
+  }, [isConnected, version]);
 
   useEffect(() => {
     if (!socket) return;
@@ -113,7 +116,7 @@ const Dashboard = () => {
   }, [users, isBlocked]);
 
   const openChat = (user: User) =>
-    navigate("/chat", { state: { chatUser: user } });
+    navigate("/chat", { state: chatState(user) });
   const call = (user: User, isVideoCall: boolean) =>
     navigate("/call", {
       state: { targetUser: user, isIncoming: false, isVideoCall },

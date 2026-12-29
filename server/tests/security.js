@@ -90,6 +90,7 @@ test("conversations only include public profile fields", async () => {
     "_id",
     "avatar",
     "id",
+    "isContact",
     "isOnline",
     "lastSeen",
     "username",

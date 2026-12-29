@@ -68,8 +68,10 @@ export const BlockProvider: React.FC<{ children: React.ReactNode }> = ({
       return;
     }
     socket.on("blocks-changed", reload);
+    socket.on("contacts-changed", reload); // Someone may be gone
     return () => {
       socket.off("blocks-changed", reload);
+      socket.off("contacts-changed", reload);
     };
   }, [socket]);
 

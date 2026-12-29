@@ -31,7 +31,7 @@ import type { OutboxMessage } from "@/lib/outbox";
 import { withReceipts } from "@/lib/receipts";
 import { cn } from "@/lib/utils";
 import { authService } from "@/services/auth";
-import type { Conversation } from "@/services/chat";
+import { chatState, type Conversation } from "@/services/chat";
 import { outbox } from "@/services/outbox";
 
 const Preview = ({ conversation }: { conversation: Conversation }) => {
@@ -123,11 +123,18 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
 
+  // Only the answer to the newest request counts
+  const lastRequestRef = useRef(0);
+
   const load = async () => {
+    const request = ++lastRequestRef.current;
     try {
-      setConversations(await loadConversations());
+      const loaded = await loadConversations();
+      if (request !== lastRequestRef.current) return;
+      setConversations(loaded);
       setStatus("ready");
     } catch (error) {
+      if (request !== lastRequestRef.current) return;
       console.error("Error loading conversations:", error);
       setStatus((prev) => (prev === "ready" ? prev : "error"));
     }
@@ -344,9 +351,7 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
                 <button
                   type="button"
                   aria-current={isActive ? "true" : undefined}
-                  onClick={() =>
-                    navigate("/chat", { state: { chatUser: user } })
-                  }
+                  onClick={() => navigate("/chat", { state: chatState(user) })}
                   className={cn(
                     "flex w-full items-center gap-3 px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                     isActive ? "bg-accent" : "hover:bg-accent/60",

@@ -18,6 +18,13 @@ export interface Conversation {
   unreadCount: number;
 }
 
+// Passed along when opening a chat. The browser keeps it in its history, also for
+// the next person who signs in: they must not see it.
+export const chatState = (chatUser: User) => ({
+  chatUser,
+  viewerId: authService.getCurrentUser()?.id,
+});
+
 class ChatService {
   async getConversations(): Promise<Conversation[]> {
     const user = authService.getCurrentUser();

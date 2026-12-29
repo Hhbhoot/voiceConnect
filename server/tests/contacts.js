@@ -146,6 +146,10 @@ test("either of two contacts can remove the other", async () => {
     );
     assert.equal(chat._id, partner.user.id);
     assert.equal(chat.user.isOnline, false);
+    assert.equal(chat.user.isContact, false);
+    const person = await getJson(`/api/contacts/${partner.user.id}`, account);
+    assert.equal(person.username, partner.user.username);
+    assert.equal(person.relation, "none");
     assert.equal(chat.user.lastSeen, undefined);
   }
 
@@ -183,6 +187,34 @@ test("either can ask again after a removal", async () => {
   }
 });
 
+test("receipts stop after a removal", async () => {
+  await makeContacts(alice, bob);
+  const bobSocket = await tab(bob);
+  await send(bobSocket, alice);
+  await remove(alice, bob);
+  const aliceSocket = await tab(alice);
+  aliceSocket.emit("join-chat", { chatPartnerId: bob.user.id });
+  aliceSocket.emit("mark-messages-read", { senderId: bob.user.id });
+  await waitForEvent(aliceSocket, "messages-read"); // Read for alice
+  assert.deepEqual(events(bobSocket, "messages-delivered"), []);
+  assert.deepEqual(events(bobSocket, "messages-read"), []);
+  const [message] = await getJson(
+    `/api/chat/${bob.user.id}/${alice.user.id}`,
+    bob,
+  );
+  assert.equal(message.status, "sent");
+  assert.equal(message.deliveredAt, undefined);
+});
+
+test("requests of a person who is gone do not break the list", async () => {
+  await ask(alice, bob);
+  await ask(carol, bob);
+  await database
+    .collection("users")
+    .deleteOne({ _id: new mongoose.Types.ObjectId(alice.user.id) });
+  assert.deepEqual((await requests(bob)).incoming, [carol.user.id]);
+});
+
 test("taking back a request does not remove a contact", async () => {
   await makeContacts(alice, bob);
   await withdraw(alice, bob);
@@ -214,6 +246,7 @@ test("the routes need a login and check their input", async () => {
   for (const [method, path] of [
     ["GET", "/api/contacts/requests"],
     ["GET", "/api/contacts/search?q=bob"],
+    ["GET", `/api/contacts/${id}`],
     ["PUT", `/api/contacts/${id}`],
     ["POST", `/api/contacts/${id}/accept`],
     ["POST", `/api/contacts/${id}/decline`],
@@ -221,6 +254,13 @@ test("the routes need a login and check their input", async () => {
     ["DELETE", `/api/contacts/${id}`],
   ]) {
     assert.equal((await request(path, { method })).status, 401, path);
+  }
+  // A stranger is not found, with or without an account
+  for (const other of [id, "a".repeat(24)]) {
+    const response = await request(`/api/contacts/${other}`, {
+      token: alice.token,
+    });
+    assert.equal(response.status, 404);
   }
   assert.equal(await ask(alice, { user: { id: "nonsense" } }), 400);
   assert.equal(await ask(alice, alice), 400);

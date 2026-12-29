@@ -60,10 +60,15 @@ export const getConversations = async (req, res) => {
           ...conversation,
           // People who blocked this user, or are not contacts any more, always
           // look offline
-          user:
-            blockers.includes(partnerId) || !contacts.includes(partnerId)
-              ? { ...conversation.user, isOnline: false, lastSeen: undefined }
-              : conversation.user,
+          user: {
+            ...conversation.user,
+            isContact: contacts.includes(partnerId),
+            ...((blockers.includes(partnerId) ||
+              !contacts.includes(partnerId)) && {
+              isOnline: false,
+              lastSeen: undefined,
+            }),
+          },
           unreadCount: blocked.includes(partnerId)
             ? 0
             : conversation.unreadCount,

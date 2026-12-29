@@ -1,4 +1,5 @@
 import { ZodError } from "zod";
+import { sameTokenVersion } from "../auth/token.js";
 import Block from "../block/block.model.js";
 import { endCallOf } from "../call/call.socket.js";
 import Message from "../chat/message.model.js";
@@ -29,21 +30,30 @@ const findViewers = async (userId) => {
 export const deleteAccount = async (req, res) => {
   try {
     const { password } = deleteAccountSchema.parse(req.body);
-    const user = await User.findById(req.user._id).select("+avatarPublicId");
-    if (!user || !(await user.comparePassword(password))) {
+    if (!(await req.user.comparePassword(password))) {
       // Not 401: the app would sign the person out
       return res.status(400).json({ error: "The password is not correct" });
     }
+    const { user } = req;
     const viewers = await findViewers(user.id);
+    // Only now: it may have changed while the password was checked
+    const { avatarPublicId } =
+      (await User.findById(user._id).select("+avatarPublicId")) ?? {};
 
     // First, so that the data is erased whatever happens next
     const deletion = await Deletion.findOneAndUpdate(
       { user: user._id },
-      { $setOnInsert: { avatarPublicId: user.avatarPublicId } },
+      { $setOnInsert: { avatarPublicId } },
       { upsert: true, returnDocument: "after" },
     );
-    // Only if the password was not changed in the meantime
-    await User.deleteOne({ _id: user._id, tokenVersion: user.tokenVersion });
+    try {
+      // Only if the password was not changed in the meantime
+      await User.deleteOne({ _id: user._id, ...sameTokenVersion(user) });
+    } catch (error) {
+      // Must not happen later, after the person was told that it failed
+      await Deletion.deleteOne({ _id: deletion._id });
+      throw error;
+    }
     if (await User.exists({ _id: user._id })) {
       await Deletion.deleteOne({ _id: deletion._id });
       return res

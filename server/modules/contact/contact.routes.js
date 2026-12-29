@@ -11,6 +11,7 @@ const router = express.Router();
 router.use(verifyToken);
 router.get("/requests", contactController.getRequests);
 router.get("/search", contactSearchLimiter, contactController.search);
+router.get("/:partnerId", requireValidPartner, contactController.getPerson);
 router.put(
   "/:partnerId",
   requireValidPartner,

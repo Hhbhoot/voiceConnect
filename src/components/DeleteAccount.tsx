@@ -53,7 +53,7 @@ const DeleteAccount = () => {
           Delete
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-dvh overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Delete your account?</DialogTitle>
           <DialogDescription>This cannot be undone.</DialogDescription>

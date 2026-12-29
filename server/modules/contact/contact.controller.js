@@ -1,5 +1,6 @@
 import Contact, { pairOf } from "./contact.model.js";
 import Block from "../block/block.model.js";
+import Message, { visibleTo } from "../chat/message.model.js";
 import User from "../user/user.model.js";
 import { endCallBetween } from "../call/call.socket.js";
 import { notifyDevices } from "../push/push.service.js";
@@ -32,6 +33,8 @@ export const getRequests = handle(async (req, res) => {
   ]);
   const people = (relation, side) =>
     requests
+      // One of them may just have deleted their account
+      .filter(({ requester, recipient }) => requester && recipient)
       .filter((request) => request.relationFor(req.user._id) === relation)
       .map((request) => request[side])
       .filter((person) => person && !blocked.includes(person.id))
@@ -78,6 +81,28 @@ export const search = handle(async (req, res) => {
     })),
   );
 }, "Failed to search for people");
+
+// Someone this user knows: from their contacts, a request or an old chat. Others
+// are not found, as if they did not exist.
+export const getPerson = handle(async (req, res) => {
+  const partnerId = req.params.partnerId.toLowerCase();
+  const [person, contact, hasChat] = await Promise.all([
+    User.findById(partnerId, "username avatar"),
+    Contact.findOne({ pair: pairOf(req.user.id, partnerId) }),
+    Message.exists({
+      $or: [
+        { sender: req.user._id, recipient: partnerId },
+        { sender: partnerId, recipient: req.user._id },
+      ],
+      ...visibleTo(req.user._id),
+    }),
+  ]);
+  const relation = contact?.relationFor(req.user._id) ?? "none";
+  if (!person || (relation === "none" && !hasChat)) {
+    return res.status(404).json({ error: "This user no longer exists" });
+  }
+  res.json({ ...toPerson(person), relation });
+}, "Failed to fetch this person");
 
 // Saves that this user asks the other person. `news` is what that person is
 // told: "accepted" if they had asked first, "request", or "changed" for a

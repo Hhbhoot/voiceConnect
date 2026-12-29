@@ -8,6 +8,7 @@ import {
   befriend,
   connect,
   events,
+  getBaseUrl,
   getDatabaseUrl,
   request,
   signUpWithCode,
@@ -20,6 +21,7 @@ import {
 const emails = [];
 let alice, bob, carol, email, storage, storageStatus, database;
 let deletedFiles = [];
+let uploadDelay = 0;
 let round = 0;
 
 const create = (username) =>
@@ -55,15 +57,24 @@ const isFinished = async (account) =>
 
 before(async () => {
   storage = http.createServer(async (req, res) => {
-    const body = decodeURIComponent(
-      Buffer.concat(await req.toArray()).toString("latin1"),
-    );
-    if (storageStatus !== 200) {
-      return res.writeHead(storageStatus).end('{"error":{"message":"down"}}');
+    const raw = Buffer.concat(await req.toArray()).toString("latin1");
+    if (req.method === "POST" && req.url.endsWith("/upload")) {
+      await wait(uploadDelay);
+      const url = "https://res.cloudinary.com/new.jpg";
+      return res.end(
+        JSON.stringify({ public_id: "avatars/new", secure_url: url }),
+      );
     }
-    deletedFiles.push(`${req.method} ${req.url} ${body}`);
+    const body = raw.includes("form-data") ? raw : decodeURIComponent(raw);
+    if (storageStatus !== 200 || body.includes("refused")) {
+      return res
+        .writeHead(body.includes("refused") ? 400 : storageStatus)
+        .end('{"error":{"message":"down"}}');
+    }
+    const file = `${req.method} ${req.url} ${body}`;
+    deletedFiles.push(file);
     // The first answer for a folder says that there is more
-    const isFirst = deletedFiles.filter((f) => f.includes(body)).length === 1;
+    const isFirst = deletedFiles.filter((f) => f === file).length === 1;
     res.end(JSON.stringify({ result: "ok", deleted: {}, partial: isFirst }));
   });
   email = http.createServer(async (req, res) => {
@@ -214,7 +225,7 @@ test("files are deleted later if the storage does not answer", async () => {
   storageStatus = 500;
   assert.equal((await remove(alice)).status, 200);
   await waitUntil(
-    async () => (await count("messages", { recipient: id(alice) })) === 0,
+    async () => (await count("messages", { sender: id(alice) })) === 0,
   );
   await wait(600); // Longer than the time after which it would be finished
   assert.equal(await isFinished(alice), false);
@@ -230,7 +241,7 @@ test("a deletion that was interrupted is finished", async () => {
   // As if the server had stopped right after saving that it has to be done
   await database
     .collection("deletions")
-    .insertOne({ user: id(bob), files: [], createdAt: new Date(0) });
+    .insertOne({ user: id(bob), createdAt: new Date(0) });
   await waitUntil(() => isFinished(bob));
   assert.equal((await request("/api/users", bob)).status, 401);
   assert.equal(await count("messages", { sender: id(bob) }), 0);
@@ -265,4 +276,43 @@ test("the name and the address are free again", async () => {
   assert.ok(again.token);
   assert.notEqual(again.user.id, alice.user.id);
   assert.deepEqual(await getJson("/api/users", again), []);
+});
+
+test("accounts from before token versions can be deleted", async () => {
+  await database
+    .collection("users")
+    .updateOne({ _id: id(alice) }, { $unset: { tokenVersion: 1 } });
+  assert.equal((await remove(alice)).status, 200);
+});
+
+test("nobody can keep an account from being erased", async () => {
+  const bobSocket = await connect(bob);
+  const long = await send(bobSocket, alice, photo(bob, "x".repeat(1000)));
+  assert.equal(long.ok, false);
+  await send(bobSocket, alice, photo(bob, "refused"));
+  await send(bobSocket, alice, photo(bob, "fine"));
+  await send(bobSocket, alice, photo(bob, "shared"));
+  await send(bobSocket, carol, photo(bob, "shared"));
+  await remove(alice);
+  await waitUntil(() => isFinished(alice));
+  const files = deletedFiles.join("\n");
+  assert.ok(files.includes("/fine"));
+  assert.ok(!files.includes("/shared"), "still used in another chat");
+  assert.equal(await count("messages", { recipient: id(alice) }), 0);
+  assert.equal(await count("messages", { recipient: id(carol) }), 1);
+});
+
+test("a photo that is uploaded meanwhile is deleted too", async () => {
+  const form = new FormData();
+  form.append("avatar", new Blob(["x"], { type: "image/jpeg" }), "a.jpg");
+  uploadDelay = 700;
+  const upload = fetch(`${getBaseUrl()}/api/users/me/avatar`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${alice.token}` },
+    body: form,
+  });
+  await wait(100);
+  assert.equal((await remove(alice)).status, 200);
+  assert.equal((await upload).status, 500);
+  assert.ok(deletedFiles.join("\n").includes("avatars/new"));
 });

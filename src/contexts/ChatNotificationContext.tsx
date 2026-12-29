@@ -1,4 +1,10 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/components/ui/use-toast";
@@ -65,9 +71,14 @@ export const ChatNotificationProvider: React.FC<{
       navigator.serviceWorker.removeEventListener("message", handleOpen);
   }, [navigate]);
 
+  // Only the answer to the newest request counts
+  const lastRequestRef = useRef(0);
+
   const loadUnread = () => {
+    const request = ++lastRequestRef.current;
     loadConversations()
       .then((conversations) => {
+        if (request !== lastRequestRef.current) return;
         setUnread(
           Object.fromEntries(conversations.map((c) => [c._id, c.unreadCount])),
         );
@@ -79,6 +90,7 @@ export const ChatNotificationProvider: React.FC<{
   // Signed out: the next person starts at 0
   useEffect(() => {
     if (socket) return;
+    lastRequestRef.current += 1;
     setUnread({});
     setIsLoaded(false);
   }, [socket]);
