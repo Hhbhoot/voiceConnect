@@ -1,5 +1,6 @@
 // Sends emails through Brevo (https://developers.brevo.com). Not over SMTP:
 // Render blocks that on its free plan.
+import * as templates from "./email.templates.js";
 
 const API_URL = "https://api.brevo.com/v3/smtp/email";
 const SEND_TIMEOUT = 10000;
@@ -50,101 +51,17 @@ const send = async ({ to, subject, text, html }) => {
   }
 };
 
-const layout = (content) => `<!doctype html>
-<html lang="en">
-  <body style="margin:0;padding:32px 16px;background:#f5f6f8;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#151b28">
-    <div style="max-width:480px;margin:0 auto;padding:32px;background:#ffffff;border:1px solid #e0e3e8;border-radius:8px;font-size:16px;line-height:1.5">
-      <p style="margin:0 0 24px;font-weight:600">VoiceConnect</p>
-      ${content}
-    </div>
-  </body>
-</html>`;
-
-const paragraph = (text) => `<p style="margin:0 0 16px">${text}</p>`;
-
-// These emails leave out the username: people choose it themselves and could
-// use it to put their own text into our emails.
-
 export const sendConfirmationEmail = (to, code) =>
-  send({
-    to,
-    subject: `${code} is your VoiceConnect code`,
-    text: `Enter this code in VoiceConnect to confirm your email address:
-
-${code}
-
-It works for 1 hour. Never give it to anyone else.
-
-If you did not sign up for VoiceConnect, ignore this email.`,
-    html: layout(
-      paragraph(
-        "Enter this code in VoiceConnect to confirm your email address:",
-      ) +
-        `<p style="margin:24px 0;font-size:32px;font-weight:600;letter-spacing:4px">${code}</p>` +
-        paragraph("It works for 1 hour. Never give it to anyone else.") +
-        paragraph(
-          "If you did not sign up for VoiceConnect, ignore this email.",
-        ),
-    ),
-  });
+  send({ to, ...templates.confirmation(code) });
 
 export const sendPasswordResetEmail = (to, link) =>
-  send({
-    to,
-    subject: "Reset your VoiceConnect password",
-    text: `Someone asked to reset the password of your VoiceConnect account.
-
-Choose a new password here:
-${link}
-
-The link works once and expires in 1 hour.
-
-If this wasn't you, ignore this email. Your password stays the same.`,
-    html: layout(
-      paragraph(
-        "Someone asked to reset the password of your VoiceConnect account.",
-      ) +
-        `<p style="margin:24px 0"><a href="${link}" style="display:inline-block;padding:12px 20px;background:#4036cb;color:#ffffff;border-radius:6px;font-weight:600;text-decoration:none">Choose a new password</a></p>` +
-        paragraph("The link works once and expires in 1 hour.") +
-        paragraph(
-          "If this wasn't you, ignore this email. Your password stays the same.",
-        ),
-    ),
-  });
+  send({ to, ...templates.passwordReset(link) });
 
 export const sendPasswordChangedEmail = (to) =>
-  send({
-    to,
-    subject: "Your VoiceConnect password was changed",
-    text: `The password of your VoiceConnect account was just changed, and your other devices were signed out.
-
-If this wasn't you, use "Forgot password?" on the sign in page right away, and change the password of your email account.`,
-    html: layout(
-      paragraph(
-        "The password of your VoiceConnect account was just changed, and your other devices were signed out.",
-      ) +
-        paragraph(
-          'If this wasn\'t you, use "Forgot password?" on the sign in page right away, and change the password of your email account.',
-        ),
-    ),
-  });
+  send({ to, ...templates.passwordChanged() });
 
 export const sendAccountDeletedEmail = (to) =>
-  send({
-    to,
-    subject: "Your VoiceConnect account was deleted",
-    text: `Your VoiceConnect account was just deleted, together with your chats. This cannot be undone.
-
-If this wasn't you, someone knows your password. Change it everywhere else you use it.`,
-    html: layout(
-      paragraph(
-        "Your VoiceConnect account was just deleted, together with your chats. This cannot be undone.",
-      ) +
-        paragraph(
-          "If this wasn't you, someone knows your password. Change it everywhere else you use it.",
-        ),
-    ),
-  });
+  send({ to, ...templates.accountDeleted() });
 
 // Names could otherwise add lines that look like ours
 const onOneLine = (text) => String(text).replace(/\s+/g, " ");
