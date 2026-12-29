@@ -13,6 +13,9 @@ export const pairOf = (userId, partnerId) =>
 //
 // The requester is never told that they were declined, and asking again after
 // taking a request back does not undo it.
+//
+// "removed" (always withdrawn too): they were contacts until one of the two
+// removed the other. Either can ask again.
 const contactSchema = new mongoose.Schema(
   {
     pair: { type: String, required: true, unique: true }, // See pairOf
@@ -20,7 +23,7 @@ const contactSchema = new mongoose.Schema(
     recipient: { ...user, required: true, index: true },
     status: {
       type: String,
-      enum: ["pending", "accepted", "declined"],
+      enum: ["pending", "accepted", "declined", "removed"],
       default: "pending",
     },
     // The requester took the request back

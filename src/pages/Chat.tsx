@@ -35,6 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
 import { API_CONFIG } from "@/config/env";
 import { useBlocks } from "@/contexts/BlockContext";
+import { useContacts } from "@/contexts/ContactContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { useOutbox } from "@/hooks/use-outbox";
 import { formatDay, formatDuration, formatTime } from "@/lib/format";
@@ -95,10 +96,14 @@ const Chat = () => {
   const { toast } = useToast();
   const { socket, isConnected } = useSocket();
   const { isBlocked, isSaving, unblock } = useBlocks();
+  const contacts = useContacts();
 
   // Get chat partner from navigation state
   const { chatUser } = (location.state as { chatUser: User }) || {};
   const blocked = isBlocked(chatUser?.id);
+  // One of the two may have removed the other. True until the server says so.
+  const [isContact, setIsContact] = useState(true);
+  const canWrite = !blocked && isContact;
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   // As the server has them
@@ -179,6 +184,7 @@ const Chat = () => {
     }
 
     setIsOnline(chatUser.isOnline ?? false);
+    setIsContact(true);
     setPartnerProfile({});
 
     // Start empty when switching to another person
@@ -233,24 +239,32 @@ const Chat = () => {
   };
 
   // The status passed along when the chat was opened may be old: after a reload,
-  // after reconnecting, or after unblocking
+  // after reconnecting, or after unblocking. Contacts can change at any time.
   useEffect(() => {
-    if (!isConnected || !chatUser || blocked) return;
-    let isCurrent = true;
-    const changesBefore = statusChangesRef.current;
-    authService
-      .getUsers()
-      .then((users) => {
-        // An event that arrived in the meantime is newer than this answer
-        if (!isCurrent || statusChangesRef.current !== changesBefore) return;
+    if (!socket || !isConnected || !chatUser || blocked) return;
+    let lastRequest = 0;
+    const load = async () => {
+      const request = ++lastRequest;
+      const changesBefore = statusChangesRef.current;
+      try {
+        const users = await authService.getUsers();
+        if (request !== lastRequest) return;
         const partner = users.find((u) => u.id === chatUser.id);
+        setIsContact(!!partner);
+        // An event that arrived in the meantime is newer than this answer
+        if (partner && statusChangesRef.current !== changesBefore) return;
         setIsOnline(partner?.isOnline ?? false);
-      })
-      .catch((error) => console.error("Error loading online status:", error));
-    return () => {
-      isCurrent = false;
+      } catch (error) {
+        console.error("Error loading online status:", error);
+      }
     };
-  }, [isConnected, chatUser?.id, blocked]);
+    load();
+    socket.on("contacts-changed", load);
+    return () => {
+      lastRequest = -1;
+      socket.off("contacts-changed", load);
+    };
+  }, [socket, isConnected, chatUser?.id, blocked]);
 
   // Setup socket event listeners only once
   useEffect(() => {
@@ -484,23 +498,23 @@ const Chat = () => {
     if (chatUser) socket?.emit("mark-messages-read", { senderId: chatUser.id });
   };
 
-  // Blocked or unblocked, possibly in another tab
-  const wasBlockedRef = useRef(false);
+  // Blocked, removed or the opposite, possibly in another tab
+  const couldWriteRef = useRef(true);
   useEffect(() => {
-    if (blocked) {
+    if (!canWrite) {
       setShowImageUpload(false);
       setShowVoiceRecorder(false);
       setShowGifs(false);
       setReactingTo(null);
       setPartnerTyping(false);
     } else if (
-      wasBlockedRef.current &&
+      !couldWriteRef.current &&
       document.visibilityState === "visible"
     ) {
       markAsRead();
     }
-    wasBlockedRef.current = blocked;
-  }, [blocked]);
+    couldWriteRef.current = canWrite;
+  }, [canWrite]);
 
   // The button that was pressed is gone or was disabled. Continue from there
   // instead of the top of the page, unless the user has moved on.
@@ -511,6 +525,13 @@ const Chat = () => {
     if (blocked) unblockButtonRef.current?.focus();
     else inputRef.current?.focus();
   }, [isSaving, blocked]);
+
+  const isAcceptingRef = useRef(false); // Started in this tab
+  useEffect(() => {
+    if (!canWrite || !isAcceptingRef.current) return;
+    isAcceptingRef.current = false;
+    if (document.activeElement === document.body) inputRef.current?.focus();
+  }, [canWrite]);
 
   const unblockPartner = () => {
     isUnblockingRef.current = true;
@@ -616,7 +637,8 @@ const Chat = () => {
   };
 
   // It was deleted in the meantime, or writing is no longer possible
-  const isTargetGone = targetMessage?.isDeleted || (target !== null && blocked);
+  const isTargetGone =
+    targetMessage?.isDeleted || (target !== null && !canWrite);
   useEffect(() => {
     if (isTargetGone) leaveTarget();
   }, [isTargetGone, target]);
@@ -778,7 +800,7 @@ const Chat = () => {
     if (!input) return;
     input.style.height = "auto";
     input.style.height = `${input.scrollHeight + 2}px`;
-  }, [newMessage, blocked]);
+  }, [newMessage, canWrite]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setNewMessage(e.target.value);
@@ -850,6 +872,26 @@ const Chat = () => {
 
   const partner = { ...chatUser, ...partnerProfile };
 
+  // What the user can do while they are not contacts
+  const isPartner = ({ id }: { id: string }) => id === partner.id;
+  const contactStep = contacts.incoming.some(isPartner)
+    ? {
+        text: `${partner.username} wants to add you as a contact.`,
+        label: "Accept",
+        run: contacts.accept,
+      }
+    : contacts.outgoing.some(isPartner)
+      ? {
+          text: `Waiting for ${partner.username} to accept your request.`,
+          label: "Cancel request",
+          run: contacts.withdraw,
+        }
+      : {
+          text: `You and ${partner.username} are not contacts.`,
+          label: "Add contact",
+          run: contacts.add,
+        };
+
   // Replies that are not sent yet do not hear of changes to the original
   const currentQuote = (quote: Quote): Quote => {
     const original = savedMessages.find((m) => m.id === quote.id);
@@ -883,7 +925,7 @@ const Chat = () => {
       <MessageMenu
         message={message}
         isOwn={own}
-        canWrite={!blocked}
+        canWrite={canWrite}
         ownReaction={reactions.own}
         onReact={(emoji) => react(message, emoji)}
         onMoreReactions={() => setReactingTo(message)}
@@ -996,7 +1038,7 @@ const Chat = () => {
             <MessageReactions
               {...reactions}
               partnerName={partner.username}
-              disabled={blocked}
+              disabled={!canWrite}
               onReact={(emoji) => react(message, emoji)}
             />
           )}
@@ -1052,7 +1094,7 @@ const Chat = () => {
         >
           <ArrowLeft />
         </IconButton>
-        <UserAvatar user={partner} online={isOnline && !blocked} />
+        <UserAvatar user={partner} online={isOnline && canWrite} />
         <div className="min-w-0 flex-1">
           <h1 className="truncate font-semibold leading-tight">
             {partner.username}
@@ -1060,15 +1102,17 @@ const Chat = () => {
           <p className="text-sm text-muted-foreground" aria-live="polite">
             {blocked
               ? "Blocked"
-              : partnerTyping
-                ? "Typing..."
-                : isOnline
-                  ? "Online"
-                  : "Offline"}
+              : !isContact
+                ? "Not a contact"
+                : partnerTyping
+                  ? "Typing..."
+                  : isOnline
+                    ? "Online"
+                    : "Offline"}
           </p>
         </div>
         <div className="flex shrink-0 sm:gap-1">
-          {!blocked && (
+          {canWrite && (
             <>
               <IconButton
                 label="Voice call"
@@ -1086,7 +1130,11 @@ const Chat = () => {
               </IconButton>
             </>
           )}
-          <PersonMenu person={partner} onChoose={openPersonDialog} />
+          <PersonMenu
+            person={partner}
+            isContact={canWrite}
+            onChoose={openPersonDialog}
+          />
         </div>
       </header>
 
@@ -1109,7 +1157,7 @@ const Chat = () => {
                 icon={MessageSquare}
                 title="No messages yet"
                 description={
-                  blocked ? undefined : `Say hello to ${partner.username}.`
+                  canWrite ? `Say hello to ${partner.username}.` : undefined
                 }
               />
             ) : (
@@ -1155,6 +1203,27 @@ const Chat = () => {
             disabled={isSaving}
           >
             Unblock
+          </Button>
+        </div>
+      ) : !isContact ? (
+        <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <p
+            role="status"
+            className="min-w-0 break-words text-sm text-muted-foreground"
+          >
+            {contactStep.text}
+          </p>
+          {/* The same button throughout, so that it keeps the focus */}
+          <Button
+            variant="outline"
+            aria-disabled={contacts.isSaving}
+            onClick={() => {
+              if (contacts.isSaving) return;
+              isAcceptingRef.current = true;
+              contactStep.run(partner);
+            }}
+          >
+            {contactStep.label}
           </Button>
         </div>
       ) : (

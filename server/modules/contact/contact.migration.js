@@ -13,12 +13,12 @@ const pairsIn = (Model, from, to, filter = {}) =>
 // version still running during an update. Safe to repeat, also after it was
 // interrupted.
 export const addExistingContacts = async () => {
-  const [accepted, ...found] = await Promise.all([
-    Contact.distinct("pair", { status: "accepted" }),
+  const [existing, ...found] = await Promise.all([
+    Contact.distinct("pair"),
     pairsIn(Message, "sender", "recipient"),
     pairsIn(Call, "caller", "recipient", { answeredAt: { $type: "date" } }),
   ]);
-  const known = new Set(accepted);
+  const known = new Set(existing);
   const missing = found
     .flat()
     .map(({ _id: { from, to } }) => ({ from, to, pair: pairOf(from, to) }))
@@ -29,9 +29,14 @@ export const addExistingContacts = async () => {
     missing.map(({ from, to, pair }) => ({
       updateOne: {
         filter: { pair },
+        // Never changes what the two decided since, such as removing each other
         update: {
-          $set: { status: "accepted", withdrawn: false },
-          $setOnInsert: { requester: from, recipient: to },
+          $setOnInsert: {
+            requester: from,
+            recipient: to,
+            status: "accepted",
+            withdrawn: false,
+          },
         },
         upsert: true,
       },

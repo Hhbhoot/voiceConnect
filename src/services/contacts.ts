@@ -37,6 +37,8 @@ export const contactService = {
   add: (id: string) => request(id, { method: "PUT" }),
   accept: (id: string) => request(`${id}/accept`, { method: "POST" }),
   decline: (id: string) => request(`${id}/decline`, { method: "POST" }),
+  // Ends being contacts, for both
+  remove: (id: string) => request(`${id}/remove`, { method: "POST" }),
   // Takes back one's own request
   withdraw: (id: string) => request(id, { method: "DELETE" }),
 };

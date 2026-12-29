@@ -1,6 +1,7 @@
 import Contact, { pairOf } from "./contact.model.js";
 import Block from "../block/block.model.js";
 import User from "../user/user.model.js";
+import { endCallBetween } from "../call/call.socket.js";
 import { notifyDevices } from "../push/push.service.js";
 
 const DAY = 24 * 60 * 60;
@@ -114,9 +115,15 @@ const ask = async (userId, partnerId) => {
 
     const isOwn = contact.requester.equals(userId);
     if (isOwn && !contact.withdrawn) return { relation: "outgoing" };
+    const isRepeated = isOwn && contact.status !== "removed";
     const { modifiedCount } = await Contact.updateOne(
-      { _id: contact._id, requester: contact.requester, withdrawn: true },
-      isOwn
+      {
+        _id: contact._id,
+        requester: contact.requester,
+        status: contact.status,
+        withdrawn: true,
+      },
+      isRepeated
         ? { withdrawn: false }
         : {
             requester: userId,
@@ -126,7 +133,7 @@ const ask = async (userId, partnerId) => {
           },
     );
     if (modifiedCount === 0) continue;
-    if (!isOwn) return { relation: "outgoing", news: "request" };
+    if (!isRepeated) return { relation: "outgoing", news: "request" };
     return {
       relation: "outgoing",
       news: contact.status === "pending" ? "changed" : undefined,
@@ -249,3 +256,21 @@ export const withdrawRequest = handle(async (req, res) => {
   tellSelf(req);
   res.json({ relation: "none" });
 }, "The request could not be taken back");
+
+// Ends being contacts, for both. Their chat stays, but nobody can write in it.
+export const removeContact = handle(async (req, res) => {
+  const partnerId = req.params.partnerId.toLowerCase();
+  const removed = await Contact.findOneAndUpdate(
+    { pair: pairOf(req.user.id, partnerId), status: "accepted" },
+    { status: "removed", withdrawn: true },
+  );
+  if (removed) {
+    endCallBetween(req.app.get("io"), req.user.id, partnerId);
+    // Without a notification. Not to someone who blocked this user: nothing
+    // they do may reach that person.
+    const { byPartner } = await Block.between(req.user.id, partnerId);
+    if (!byPartner) tellPartner(req, partnerId);
+  }
+  tellSelf(req);
+  res.json({ relation: "none" });
+}, "The contact could not be removed");

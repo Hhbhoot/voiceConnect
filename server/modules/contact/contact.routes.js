@@ -27,6 +27,12 @@ router.post(
   requireValidPartner,
   contactController.declineRequest,
 );
+router.post(
+  "/:partnerId/remove",
+  requireValidPartner,
+  contactController.removeContact,
+);
+// Only takes back a request: the other person may just have accepted it
 router.delete(
   "/:partnerId",
   requireValidPartner,

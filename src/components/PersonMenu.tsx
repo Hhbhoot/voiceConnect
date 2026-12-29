@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Ban, Flag, MoreVertical } from "lucide-react";
+import { Ban, Flag, MoreVertical, UserMinus } from "lucide-react";
 import ReportDialog from "@/components/ReportDialog";
 import {
   AlertDialog,
@@ -19,18 +19,25 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useBlocks } from "@/contexts/BlockContext";
+import { useContacts } from "@/contexts/ContactContext";
 import type { Person } from "@/services/contacts";
 
-type Action = "block" | "report";
+type Action = "remove" | "block" | "report";
 
 interface PersonMenuProps {
   person: Person;
+  isContact?: boolean;
   onChoose: (action: Action, person: Person, button: HTMLElement) => void;
 }
 
-// Block or report someone, see usePersonDialogs
-export const PersonMenu = ({ person, onChoose }: PersonMenuProps) => {
+// Remove, block or report someone, see usePersonDialogs
+export const PersonMenu = ({
+  person,
+  isContact = false,
+  onChoose,
+}: PersonMenuProps) => {
   const { isBlocked, isSaving } = useBlocks();
+  const { isSaving: isSavingContact } = useContacts();
   const buttonRef = useRef<HTMLButtonElement>(null);
   // Passed on once the menu is closed, as it moves the focus back
   const chosenRef = useRef<Action | null>(null);
@@ -58,6 +65,15 @@ export const PersonMenu = ({ person, onChoose }: PersonMenuProps) => {
           onChoose(action, person, buttonRef.current);
         }}
       >
+        {isContact && (
+          <DropdownMenuItem
+            disabled={isSavingContact}
+            onSelect={() => (chosenRef.current = "remove")}
+          >
+            <UserMinus className="mr-2 h-4 w-4" />
+            Remove contact
+          </DropdownMenuItem>
+        )}
         {!isBlocked(person.id) && (
           <DropdownMenuItem
             disabled={isSaving}
@@ -86,6 +102,7 @@ interface Options {
 // that is taken back, and what the user is writing must not.
 export const usePersonDialogs = ({ hasChat = false, onClosed }: Options) => {
   const { block } = useBlocks();
+  const { remove } = useContacts();
   // The person stays while the dialog fades out
   const [person, setPerson] = useState<Person | null>(null);
   const [action, setAction] = useState<Action | null>(null);
@@ -104,6 +121,26 @@ export const usePersonDialogs = ({ hasChat = false, onClosed }: Options) => {
 
   const dialogs = person && (
     <>
+      <AlertDialog
+        open={action === "remove"}
+        onOpenChange={(isOpen) => !isOpen && close()}
+      >
+        <AlertDialogContent onCloseAutoFocus={handleClosed}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove {person.username}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              You can't message or call each other until one of you asks again
+              and the other accepts. You both keep your chat.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => remove(person)}>
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog
         open={action === "block"}
         onOpenChange={(isOpen) => !isOpen && close()}

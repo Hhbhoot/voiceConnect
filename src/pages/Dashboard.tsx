@@ -16,6 +16,7 @@ import InstallPrompt from "@/components/InstallPrompt";
 import ListSkeleton from "@/components/ListSkeleton";
 import NotificationPrompt from "@/components/NotificationPrompt";
 import PageHeader from "@/components/PageHeader";
+import { PersonMenu, usePersonDialogs } from "@/components/PersonMenu";
 import SearchInput from "@/components/SearchInput";
 import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,16 @@ const Dashboard = () => {
   const { socket, isConnected } = useSocket();
   const { isBlocked } = useBlocks();
   const navigate = useNavigate();
+
+  // The menu button of the person who was just removed or blocked
+  const menuButtonRef = useRef<HTMLElement | null>(null);
+  const { open: openPersonDialog, dialogs: personDialogs } = usePersonDialogs({
+    hasChat: true,
+    onClosed: (button) => {
+      menuButtonRef.current = button;
+      (button.isConnected ? button : addButtonRef.current)?.focus();
+    },
+  });
 
   // Only the answer to the newest request counts
   const lastRequestRef = useRef(0);
@@ -91,6 +102,15 @@ const Dashboard = () => {
       socket.off("contacts-changed", loadUsers);
     };
   }, [socket]);
+
+  // They disappear from the list a moment later. Continue from there instead of
+  // the top of the page, unless the user has moved on.
+  useEffect(() => {
+    const button = menuButtonRef.current;
+    if (!button || button.isConnected) return;
+    menuButtonRef.current = null;
+    if (document.activeElement === document.body) addButtonRef.current?.focus();
+  }, [users, isBlocked]);
 
   const openChat = (user: User) =>
     navigate("/chat", { state: { chatUser: user } });
@@ -151,6 +171,7 @@ const Dashboard = () => {
       >
         <Video />
       </IconButton>
+      <PersonMenu person={user} isContact onChoose={openPersonDialog} />
     </li>
   );
 
@@ -182,6 +203,7 @@ const Dashboard = () => {
           addButtonRef.current?.focus();
         }}
       />
+      {personDialogs}
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
           <NotificationPrompt fallback={<InstallPrompt />} />

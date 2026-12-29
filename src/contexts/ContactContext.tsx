@@ -25,6 +25,7 @@ interface ContactContextType extends ContactRequests {
   accept: (person: Person) => Promise<void>;
   decline: (person: Person) => Promise<void>;
   withdraw: (person: Person) => Promise<void>;
+  remove: (person: Person) => Promise<void>;
 }
 
 interface ContactsChanged {
@@ -148,6 +149,8 @@ export const ContactProvider: React.FC<{ children: React.ReactNode }> = ({
       save(contactService.decline(id), "Request not declined"),
     withdraw: ({ id }) =>
       save(contactService.withdraw(id), "Request not taken back"),
+    remove: ({ id, username }) =>
+      save(contactService.remove(id), `${username} was not removed`),
   };
 
   return (

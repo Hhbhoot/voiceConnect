@@ -269,6 +269,7 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
     socket.on("user-online", handleOnline);
     socket.on("user-offline", handleOffline);
     socket.on("blocks-changed", load);
+    socket.on("contacts-changed", load);
     return () => {
       stopListening();
       socket.off("message", handleMessage);
@@ -280,6 +281,7 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
       socket.off("user-online", handleOnline);
       socket.off("user-offline", handleOffline);
       socket.off("blocks-changed", load);
+      socket.off("contacts-changed", load);
     };
   }, [socket]);
 

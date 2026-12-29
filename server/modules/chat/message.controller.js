@@ -1,5 +1,6 @@
 import Message, { QUOTED, canSee, visibleTo } from "./message.model.js";
 import Block from "../block/block.model.js";
+import Contact from "../contact/contact.model.js";
 import { deleteChatFile } from "../../service/cloudinary.service.js";
 import { notifyDevices } from "../push/push.service.js";
 import { isEmoji, shorten } from "../shared/text.js";
@@ -39,6 +40,14 @@ const respond = (req, res, message) => {
 };
 const isOwn = (req, message) => message.sender.equals(req.user._id);
 
+// Answers the request if the two are no longer contacts: an old message must not
+// be a way to still reach the other person
+const requireContact = async (req, res, partner) => {
+  if (await Contact.areContacts(req.user.id, partner)) return true;
+  res.status(403).json({ error: "You are no longer contacts" });
+  return false;
+};
+
 // Changes the message unless it was deleted, and tells everyone who may know
 const change = async (req, res, message, update, byPartner) => {
   const changed = await Message.findOneAndUpdate(
@@ -75,6 +84,7 @@ export const editMessage = handle(async (req, res, message) => {
   if (byUser) {
     return res.status(403).json({ error: "You blocked this person" });
   }
+  if (!(await requireContact(req, res, message.recipient))) return;
   if (content === message.content) {
     return respond(req, res, await message.populate(QUOTED));
   }
@@ -144,6 +154,7 @@ const setReaction = async (req, res, message, emoji) => {
   if (byUser) {
     return res.status(403).json({ error: "You blocked this person" });
   }
+  if (!(await requireContact(req, res, partner))) return;
   // Someone who blocked the user does not see it. The user is not told.
   const isHidden = byPartner || !canSee(message, partner);
   const previous = message.reactions?.[userId];

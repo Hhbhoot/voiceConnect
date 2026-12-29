@@ -1,5 +1,6 @@
 import Message from "./message.model.js";
 import Block from "../block/block.model.js";
+import Contact from "../contact/contact.model.js";
 import { recordRead } from "./receipts.service.js";
 import { isValidId } from "../shared/validate.js";
 
@@ -46,8 +47,9 @@ export const getMessages = async (req, res) => {
 export const getConversations = async (req, res) => {
   try {
     const { userId } = req.params;
-    const [conversations, blocked, blockers] = await Promise.all([
+    const [conversations, contacts, blocked, blockers] = await Promise.all([
       Message.getRecentConversations(userId),
+      Contact.partnersOf(userId),
       Block.blockedBy(userId),
       Block.blockersOf(userId),
     ]);
@@ -56,10 +58,12 @@ export const getConversations = async (req, res) => {
         const partnerId = conversation._id.toString();
         return {
           ...conversation,
-          // People who blocked this user always look offline
-          user: blockers.includes(partnerId)
-            ? { ...conversation.user, isOnline: false, lastSeen: undefined }
-            : conversation.user,
+          // People who blocked this user, or are not contacts any more, always
+          // look offline
+          user:
+            blockers.includes(partnerId) || !contacts.includes(partnerId)
+              ? { ...conversation.user, isOnline: false, lastSeen: undefined }
+              : conversation.user,
           unreadCount: blocked.includes(partnerId)
             ? 0
             : conversation.unreadCount,
