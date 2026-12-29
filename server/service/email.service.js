@@ -63,6 +63,21 @@ export const sendPasswordChangedEmail = (to) =>
 export const sendAccountDeletedEmail = (to) =>
   send({ to, ...templates.accountDeleted() });
 
+// To the people who run the app, see alerts.service.js
+export const sendAlertEmail = ({ hasCrashed, titles, details }) =>
+  send({
+    to: process.env.ALERT_EMAIL,
+    subject: hasCrashed
+      ? "VoiceConnect crashed"
+      : `VoiceConnect problem: ${titles[0]}${titles.length > 1 ? ` and ${titles.length - 1} more` : ""}`,
+    text: `${hasCrashed ? "The VoiceConnect server crashed. Your hosting service should start it again." : "Something failed on the VoiceConnect server."}
+
+${details}
+
+The logs of the server say more: look for these times (UTC).
+If more fails, the next email comes in about an hour.`,
+  });
+
 // Names could otherwise add lines that look like ours
 const onOneLine = (text) => String(text).replace(/\s+/g, " ");
 
