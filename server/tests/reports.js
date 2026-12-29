@@ -10,7 +10,7 @@ import {
   connect,
   getDatabaseUrl,
   request,
-  signUp,
+  signUpWithCode,
   startServer,
   stopServer,
   wait,
@@ -28,7 +28,7 @@ before(async () => {
   emailService.listen(0, "127.0.0.1");
   await once(emailService, "listening");
   await startServer({
-    RESEND_API_KEY: "test-key",
+    BREVO_API_KEY: "test-key",
     EMAIL_FROM: "VoiceConnect <no-reply@app.example>",
     REPORT_EMAIL: "owner@app.example",
     FAKE_EMAIL_URL: `http://127.0.0.1:${emailService.address().port}`,
@@ -44,9 +44,9 @@ after(async () => {
 
 beforeEach(async () => {
   round += 1;
+  alice = await signUpWithCode(emails, `alice${round}`);
+  bob = await signUpWithCode(emails, `bobby${round}`);
   emails.length = 0;
-  alice = await (await signUp(`alice${round}`)).json();
-  bob = await (await signUp(`bobby${round}`)).json();
 });
 
 const send = (socket, partner, content) =>

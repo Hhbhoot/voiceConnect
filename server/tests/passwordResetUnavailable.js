@@ -6,7 +6,7 @@ import { request, signUp, startServer, stopServer } from "./helpers.js";
 before(() =>
   startServer({
     NODE_ENV: "production",
-    RESEND_API_KEY: "",
+    BREVO_API_KEY: "",
     EMAIL_FROM: "",
     APP_URL: "https://app.example",
   }),

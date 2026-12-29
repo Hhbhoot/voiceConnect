@@ -60,9 +60,7 @@ export const forgotPassword = (req, res) => {
     return res.status(400).json({ error: result.error.issues[0].message });
   }
   if (!isEmailAvailable() || !getAppUrl()) {
-    console.error(
-      "Password reset needs RESEND_API_KEY, EMAIL_FROM and APP_URL",
-    );
+    console.error("Password reset needs BREVO_API_KEY, EMAIL_FROM and APP_URL");
     return res
       .status(503)
       .json({ error: "Resetting passwords is not available right now." });

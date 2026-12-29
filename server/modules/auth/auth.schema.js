@@ -13,6 +13,7 @@ const password = z
 export const registerSchema = z.object({
   username: z
     .string()
+    .trim()
     .min(3, "Username must be at least 3 characters long")
     .max(30, "Username cannot exceed 30 characters"),
   password,
@@ -21,6 +22,12 @@ export const registerSchema = z.object({
 });
 
 export const loginSchema = z.object({ email, password });
+
+export const confirmEmailSchema = loginSchema.extend({
+  code: z
+    .string({ error: "Enter the 6 digits from the email" })
+    .regex(/^\d{6}$/, "Enter the 6 digits from the email"),
+});
 
 export const forgotPasswordSchema = z.object({ email });
 

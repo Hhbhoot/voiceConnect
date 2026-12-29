@@ -48,7 +48,10 @@ export const uploadAvatar = async (file) => {
 };
 
 export const deleteImage = (publicId) =>
-  cloudinary.uploader.destroy(publicId, { resource_type: "image" });
+  cloudinary.uploader.destroy(publicId, {
+    resource_type: "image",
+    invalidate: true, // Also the copies kept close to users
+  });
 
 export const uploadImage = async (file, userId) => {
   return uploadFile(file, "image", userId);
@@ -69,4 +72,22 @@ export const deleteChatFile = async (userId, { type, attachment }) => {
     resource_type: type === "voice" ? "video" : "image",
     invalidate: true, // Also the copies kept close to users
   });
+};
+
+const MAX_ROUNDS = 100;
+
+// Deletes everything this user ever sent or uploaded for a chat. Files from
+// before there were folders per user stay.
+export const deleteChatFiles = async (userId) => {
+  for (const resourceType of ["image", "video"]) {
+    // A large folder takes more than one request
+    for (let round = 0; ; round++) {
+      if (round === MAX_ROUNDS) throw new Error("Too many files to delete");
+      const { partial } = await cloudinary.api.delete_resources_by_prefix(
+        `${chatFolder(userId)}/`,
+        { resource_type: resourceType, invalidate: true },
+      );
+      if (!partial) break;
+    }
+  }
 };

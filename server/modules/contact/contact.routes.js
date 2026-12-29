@@ -11,6 +11,7 @@ const router = express.Router();
 router.use(verifyToken);
 router.get("/requests", contactController.getRequests);
 router.get("/search", contactSearchLimiter, contactController.search);
+router.get("/:partnerId", requireValidPartner, contactController.getPerson);
 router.put(
   "/:partnerId",
   requireValidPartner,
@@ -27,6 +28,12 @@ router.post(
   requireValidPartner,
   contactController.declineRequest,
 );
+router.post(
+  "/:partnerId/remove",
+  requireValidPartner,
+  contactController.removeContact,
+);
+// Only takes back a request: the other person may just have accepted it
 router.delete(
   "/:partnerId",
   requireValidPartner,

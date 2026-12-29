@@ -107,18 +107,160 @@ const rename = (account, username) =>
 const news = (socket) =>
   events(socket, "contacts-changed").map((event) => event.news);
 const NOTHING = { incoming: [], outgoing: [] };
+const remove = (account, partner) =>
+  change("POST", account, partner, "/remove");
+const makeContacts = async (account, partner) => {
+  await ask(account, partner);
+  assert.equal(await accept(partner, account), "contact");
+};
+const onMessage = (account, message, method, body, path = "") =>
+  request(`/api/messages/${message.id}${path}`, {
+    method,
+    token: account.token,
+    body,
+  });
+
+test("either of two contacts can remove the other", async () => {
+  await makeContacts(alice, bob);
+  const aliceSocket = await tab(alice);
+  const bobSocket = await tab(bob);
+  const { message } = await send(aliceSocket, bob);
+  await send(bobSocket, alice);
+  bobSocket.received.length = 0;
+
+  // The one who was asked removes the one who asked
+  assert.equal(await remove(bob, alice), "none");
+  for (const [account, partner, socket] of [
+    [alice, bob, aliceSocket],
+    [bob, alice, bobSocket],
+  ]) {
+    assert.deepEqual(await contacts(account), []);
+    assert.deepEqual(await requests(account), NOTHING);
+    assert.equal(await relation(account, partner), "none");
+    assert.equal(news(socket).at(-1), undefined);
+    assert.equal((await send(socket, partner)).ok, false);
+    // The chat stays, without telling who is online
+    const [chat] = await getJson(
+      `/api/conversations/${account.user.id}`,
+      account,
+    );
+    assert.equal(chat._id, partner.user.id);
+    assert.equal(chat.user.isOnline, false);
+    assert.equal(chat.user.isContact, false);
+    const person = await getJson(`/api/contacts/${partner.user.id}`, account);
+    assert.equal(person.username, partner.user.username);
+    assert.equal(person.relation, "none");
+    assert.equal(chat.user.lastSeen, undefined);
+  }
+
+  // Old messages are no way to reach the other person
+  const edit = { content: "still here" };
+  assert.equal((await onMessage(alice, message, "PATCH", edit)).status, 403);
+  const reaction = { emoji: "\u{1F44D}" };
+  assert.equal(
+    (await onMessage(bob, message, "PUT", reaction, "/reaction")).status,
+    403,
+  );
+  assert.deepEqual(events(bobSocket, "message-changed"), []);
+  assert.deepEqual(events(aliceSocket, "message-reaction"), []);
+
+  // Again does nothing, also not to a request
+  assert.equal(await remove(bob, alice), "none");
+  await ask(alice, bob);
+  assert.equal(await remove(bob, alice), "none");
+  assert.deepEqual((await requests(bob)).incoming, [alice.user.id]);
+});
+
+test("either can ask again after a removal", async () => {
+  for (const [asker, answerer] of [
+    [alice, bob], // Asked before
+    [bob, alice],
+  ]) {
+    await makeContacts(alice, bob);
+    await remove(alice, bob);
+    const socket = await tab(answerer);
+    assert.equal(await ask(asker, answerer), "outgoing");
+    assert.deepEqual(news(socket), ["request"]);
+    assert.equal(await accept(answerer, asker), "contact");
+    assert.equal((await send(await tab(asker), answerer)).ok, true);
+    await remove(alice, bob);
+  }
+});
+
+test("receipts stop after a removal", async () => {
+  await makeContacts(alice, bob);
+  const bobSocket = await tab(bob);
+  await send(bobSocket, alice);
+  await remove(alice, bob);
+  const aliceSocket = await tab(alice);
+  aliceSocket.emit("join-chat", { chatPartnerId: bob.user.id });
+  aliceSocket.emit("mark-messages-read", { senderId: bob.user.id });
+  await waitForEvent(aliceSocket, "messages-read"); // Read for alice
+  assert.deepEqual(events(bobSocket, "messages-delivered"), []);
+  assert.deepEqual(events(bobSocket, "messages-read"), []);
+  const [message] = await getJson(
+    `/api/chat/${bob.user.id}/${alice.user.id}`,
+    bob,
+  );
+  assert.equal(message.status, "sent");
+  assert.equal(message.deliveredAt, undefined);
+});
+
+test("requests of a person who is gone do not break the list", async () => {
+  await ask(alice, bob);
+  await ask(carol, bob);
+  await database
+    .collection("users")
+    .deleteOne({ _id: new mongoose.Types.ObjectId(alice.user.id) });
+  assert.deepEqual((await requests(bob)).incoming, [carol.user.id]);
+});
+
+test("taking back a request does not remove a contact", async () => {
+  await makeContacts(alice, bob);
+  await withdraw(alice, bob);
+  assert.deepEqual(await contacts(alice), [bob.user.id]);
+});
+
+test("someone who blocked the user does not hear of a removal", async () => {
+  await makeContacts(alice, bob);
+  await setBlock(bob, alice, true);
+  const bobSocket = await tab(bob);
+  await remove(alice, bob);
+  assert.deepEqual(news(bobSocket), []);
+  await setBlock(bob, alice, false);
+  assert.deepEqual(await contacts(bob), []);
+});
+
+test("removing someone ends their call", async () => {
+  await makeContacts(alice, bob);
+  const [aliceSocket, bobSocket] = [await tab(alice), await tab(bob)];
+  aliceSocket.emit("call-user", { targetUserId: bob.user.id, offer: "o" });
+  await waitForEvent(bobSocket, "incoming-call");
+  await remove(bob, alice);
+  await waitForEvent(aliceSocket, "call-ended");
+  await waitForEvent(bobSocket, "call-ended");
+});
 
 test("the routes need a login and check their input", async () => {
   const id = bob.user.id;
   for (const [method, path] of [
     ["GET", "/api/contacts/requests"],
     ["GET", "/api/contacts/search?q=bob"],
+    ["GET", `/api/contacts/${id}`],
     ["PUT", `/api/contacts/${id}`],
     ["POST", `/api/contacts/${id}/accept`],
     ["POST", `/api/contacts/${id}/decline`],
+    ["POST", `/api/contacts/${id}/remove`],
     ["DELETE", `/api/contacts/${id}`],
   ]) {
     assert.equal((await request(path, { method })).status, 401, path);
+  }
+  // A stranger is not found, with or without an account
+  for (const other of [id, "a".repeat(24)]) {
+    const response = await request(`/api/contacts/${other}`, {
+      token: alice.token,
+    });
+    assert.equal(response.status, 404);
   }
   assert.equal(await ask(alice, { user: { id: "nonsense" } }), 400);
   assert.equal(await ask(alice, alice), 400);
@@ -384,6 +526,14 @@ test("people who already wrote or spoke become contacts", async () => {
   const people = Array.from({ length: 5 }, () => new mongoose.Types.ObjectId());
   const [a, b, c, d, e] = people;
   const old = database.useDb("voiceconnect-old");
+  const deleted = new mongoose.Types.ObjectId();
+  await old.collection("users").insertMany(
+    people.map((_id, i) => ({
+      _id,
+      username: `old${i}`,
+      email: `old${i}@example.com`,
+    })),
+  );
   await old.collection("messages").insertMany([
     { sender: a, recipient: b, content: "1" },
     { sender: b, recipient: a, content: "2" },
@@ -393,6 +543,7 @@ test("people who already wrote or spoke become contacts", async () => {
   await old.collection("calls").insertMany([
     { caller: a, recipient: b, status: "ended", answeredAt: new Date() },
     { caller: d, recipient: a, status: "ended", answeredAt: new Date() },
+    { caller: a, recipient: deleted, status: "ended", answeredAt: new Date() },
     { caller: e, recipient: a, status: "missed" },
     { caller: e, recipient: a, status: "ended" }, // Not answered
   ]);
@@ -431,14 +582,18 @@ test("people who already wrote or spoke become contacts", async () => {
   await start();
   assert.deepEqual(await pairs(), pairsWithA(b, c, d));
 
-  // As if it had been interrupted, with a request where a contact is missing
+  // As if it had been interrupted. What people decided since stays.
   await contacts.deleteOne({ pair: pairsWithA(b)[0] });
   await contacts.updateOne(
     { pair: pairsWithA(c)[0] },
+    { $set: { status: "removed", withdrawn: true } },
+  );
+  await contacts.updateOne(
+    { pair: pairsWithA(d)[0] },
     { $set: { status: "pending" } },
   );
   await start(async () => {
-    assert.deepEqual(await pairs(), pairsWithA(b, c, d));
+    assert.deepEqual(await pairs(), pairsWithA(b));
     // Written on the old server, which still runs
     await old.collection("messages").insertOne({
       sender: e,
@@ -446,6 +601,6 @@ test("people who already wrote or spoke become contacts", async () => {
       content: "just now",
     });
     await wait(800);
-    assert.deepEqual(await pairs(), pairsWithA(b, c, d, e));
+    assert.deepEqual(await pairs(), pairsWithA(b, e));
   });
 });

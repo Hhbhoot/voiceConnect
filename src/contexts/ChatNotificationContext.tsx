@@ -1,4 +1,10 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/components/ui/use-toast";
@@ -65,9 +71,14 @@ export const ChatNotificationProvider: React.FC<{
       navigator.serviceWorker.removeEventListener("message", handleOpen);
   }, [navigate]);
 
+  // Only the answer to the newest request counts
+  const lastRequestRef = useRef(0);
+
   const loadUnread = () => {
+    const request = ++lastRequestRef.current;
     loadConversations()
       .then((conversations) => {
+        if (request !== lastRequestRef.current) return;
         setUnread(
           Object.fromEntries(conversations.map((c) => [c._id, c.unreadCount])),
         );
@@ -79,6 +90,7 @@ export const ChatNotificationProvider: React.FC<{
   // Signed out: the next person starts at 0
   useEffect(() => {
     if (socket) return;
+    lastRequestRef.current += 1;
     setUnread({});
     setIsLoaded(false);
   }, [socket]);
@@ -102,17 +114,20 @@ export const ChatNotificationProvider: React.FC<{
     };
   }, [socket]);
 
-  // Unread messages of blocked people do not count, nor do deleted ones
+  // Unread messages of blocked people do not count, nor do deleted ones. After a
+  // change of contacts, someone may have deleted their account.
   useEffect(() => {
     if (!socket) return;
     const handleChanged = ({ isDeleted }: Message) => {
       if (isDeleted) loadUnread();
     };
     socket.on("blocks-changed", loadUnread);
+    socket.on("contacts-changed", loadUnread);
     socket.on("message-changed", handleChanged);
     socket.on("message-removed", loadUnread);
     return () => {
       socket.off("blocks-changed", loadUnread);
+      socket.off("contacts-changed", loadUnread);
       socket.off("message-changed", handleChanged);
       socket.off("message-removed", loadUnread);
     };

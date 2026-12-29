@@ -8,6 +8,12 @@ export const createToken = (user) =>
     { expiresIn: process.env.JWT_EXPIRE || "7d" },
   );
 
+// Finds the user only if their tokens did not become invalid since. Accounts
+// from before versions were added have none stored.
+export const sameTokenVersion = ({ tokenVersion }) => ({
+  tokenVersion: tokenVersion || { $in: [0, null] },
+});
+
 // The user a login token belongs to, or null if the token is not valid (any
 // more). Throws if the database cannot be reached: that is not a reason to
 // sign anyone out.

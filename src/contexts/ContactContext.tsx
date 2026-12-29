@@ -5,7 +5,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/components/ui/use-toast";
 import { useSocket } from "@/contexts/SocketContext";
@@ -21,10 +21,12 @@ interface ContactContextType extends ContactRequests {
   hasFailed: boolean; // They could not be loaded
   reload: () => Promise<void>;
   isSaving: boolean; // A change is on its way to the server
+  version: number; // Increased after every change made here
   add: (person: Person) => Promise<void>;
   accept: (person: Person) => Promise<void>;
   decline: (person: Person) => Promise<void>;
   withdraw: (person: Person) => Promise<void>;
+  remove: (person: Person) => Promise<void>;
 }
 
 interface ContactsChanged {
@@ -51,9 +53,14 @@ export const ContactProvider: React.FC<{ children: React.ReactNode }> = ({
   const { socket, isConnected } = useSocket();
   const { toast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
+  const openChatUserIdRef = useRef<string>();
+  openChatUserIdRef.current =
+    location.pathname === "/chat" ? location.state?.chatUser?.id : undefined;
   const [requests, setRequests] = useState(NO_REQUESTS);
   const [hasFailed, setHasFailed] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [version, setVersion] = useState(0);
   // Only the answer to the newest request counts
   const lastRequestRef = useRef(0);
 
@@ -83,6 +90,8 @@ export const ContactProvider: React.FC<{ children: React.ReactNode }> = ({
       reload();
       // Otherwise the server sent a notification
       if (!news || !user || document.visibilityState !== "visible") return;
+      // The chat itself also shows this
+      if (user.id === openChatUserIdRef.current) return;
       const [description, label, url] =
         news === "request"
           ? ["Wants to add you as a contact", "View", "/dashboard"]
@@ -134,6 +143,7 @@ export const ContactProvider: React.FC<{ children: React.ReactNode }> = ({
       // After a failure too: without an answer the change may have been saved
       await reload();
       setIsSaving(false);
+      setVersion((prev) => prev + 1);
     }
   };
 
@@ -142,12 +152,15 @@ export const ContactProvider: React.FC<{ children: React.ReactNode }> = ({
     hasFailed,
     reload,
     isSaving,
+    version,
     add: ({ id }) => save(contactService.add(id), "Request not sent"),
     accept: ({ id }) => save(contactService.accept(id), "Request not accepted"),
     decline: ({ id }) =>
       save(contactService.decline(id), "Request not declined"),
     withdraw: ({ id }) =>
       save(contactService.withdraw(id), "Request not taken back"),
+    remove: ({ id, username }) =>
+      save(contactService.remove(id), `${username} was not removed`),
   };
 
   return (

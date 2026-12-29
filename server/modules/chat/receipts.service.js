@@ -1,12 +1,13 @@
 import Message from "./message.model.js";
 import User from "../user/user.model.js";
 import Block from "../block/block.model.js";
+import Contact from "../contact/contact.model.js";
 
 // Records how far messages got (delivered, read) and tells their sender.
 //
 // `status` is what the sender sees. What the sender must not learn is kept in
 // `hiddenStatus` instead: anything the recipient does while the sender has
-// blocked them, and reads while one of the two has read receipts turned off.
+// blocked them or is no longer a contact, and reads while one of the two has read receipts turned off.
 // Hidden progress stays hidden, also after unblocking or turning them on.
 
 // Without this, the sender could see in `updatedAt` that something was hidden
@@ -47,7 +48,8 @@ export const recordDelivered = async (io, userId, senderId) => {
     : (await Message.distinct("sender", undelivered)).map(String);
   if (senders.length === 0) return;
 
-  const [blocked, blockers] = await Promise.all([
+  const [contacts, blocked, blockers] = await Promise.all([
+    Contact.partnersOf(userId),
     Block.blockedBy(userId),
     Block.blockersOf(userId),
   ]);
@@ -55,7 +57,7 @@ export const recordDelivered = async (io, userId, senderId) => {
     // Nothing is recorded for people the user blocked
     if (blocked.includes(sender)) continue;
     const filter = { ...undelivered, sender };
-    if (blockers.includes(sender)) {
+    if (blockers.includes(sender) || !contacts.includes(sender)) {
       await Message.updateMany(
         filter,
         { $set: { hiddenStatus: "delivered" } },
@@ -84,7 +86,10 @@ export const recordRead = async (io, userId, senderId) => {
 
   const { byUser, byPartner } = await Block.between(userId, senderId);
   if (byUser) return;
-  const isVisible = !byPartner && (await shareReceipts(userId, senderId));
+  const isVisible =
+    !byPartner &&
+    (await Contact.areContacts(userId, senderId)) &&
+    (await shareReceipts(userId, senderId));
 
   const unread = {
     sender: senderId,

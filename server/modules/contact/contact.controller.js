@@ -1,6 +1,8 @@
 import Contact, { pairOf } from "./contact.model.js";
 import Block from "../block/block.model.js";
+import Message, { visibleTo } from "../chat/message.model.js";
 import User from "../user/user.model.js";
+import { endCallBetween } from "../call/call.socket.js";
 import { notifyDevices } from "../push/push.service.js";
 
 const DAY = 24 * 60 * 60;
@@ -31,6 +33,8 @@ export const getRequests = handle(async (req, res) => {
   ]);
   const people = (relation, side) =>
     requests
+      // One of them may just have deleted their account
+      .filter(({ requester, recipient }) => requester && recipient)
       .filter((request) => request.relationFor(req.user._id) === relation)
       .map((request) => request[side])
       .filter((person) => person && !blocked.includes(person.id))
@@ -78,6 +82,28 @@ export const search = handle(async (req, res) => {
   );
 }, "Failed to search for people");
 
+// Someone this user knows: from their contacts, a request or an old chat. Others
+// are not found, as if they did not exist.
+export const getPerson = handle(async (req, res) => {
+  const partnerId = req.params.partnerId.toLowerCase();
+  const [person, contact, hasChat] = await Promise.all([
+    User.findById(partnerId, "username avatar"),
+    Contact.findOne({ pair: pairOf(req.user.id, partnerId) }),
+    Message.exists({
+      $or: [
+        { sender: req.user._id, recipient: partnerId },
+        { sender: partnerId, recipient: req.user._id },
+      ],
+      ...visibleTo(req.user._id),
+    }),
+  ]);
+  const relation = contact?.relationFor(req.user._id) ?? "none";
+  if (!person || (relation === "none" && !hasChat)) {
+    return res.status(404).json({ error: "This user no longer exists" });
+  }
+  res.json({ ...toPerson(person), relation });
+}, "Failed to fetch this person");
+
 // Saves that this user asks the other person. `news` is what that person is
 // told: "accepted" if they had asked first, "request", or "changed" for a
 // request they have been notified about before.
@@ -114,9 +140,15 @@ const ask = async (userId, partnerId) => {
 
     const isOwn = contact.requester.equals(userId);
     if (isOwn && !contact.withdrawn) return { relation: "outgoing" };
+    const isRepeated = isOwn && contact.status !== "removed";
     const { modifiedCount } = await Contact.updateOne(
-      { _id: contact._id, requester: contact.requester, withdrawn: true },
-      isOwn
+      {
+        _id: contact._id,
+        requester: contact.requester,
+        status: contact.status,
+        withdrawn: true,
+      },
+      isRepeated
         ? { withdrawn: false }
         : {
             requester: userId,
@@ -126,7 +158,7 @@ const ask = async (userId, partnerId) => {
           },
     );
     if (modifiedCount === 0) continue;
-    if (!isOwn) return { relation: "outgoing", news: "request" };
+    if (!isRepeated) return { relation: "outgoing", news: "request" };
     return {
       relation: "outgoing",
       news: contact.status === "pending" ? "changed" : undefined,
@@ -249,3 +281,21 @@ export const withdrawRequest = handle(async (req, res) => {
   tellSelf(req);
   res.json({ relation: "none" });
 }, "The request could not be taken back");
+
+// Ends being contacts, for both. Their chat stays, but nobody can write in it.
+export const removeContact = handle(async (req, res) => {
+  const partnerId = req.params.partnerId.toLowerCase();
+  const removed = await Contact.findOneAndUpdate(
+    { pair: pairOf(req.user.id, partnerId), status: "accepted" },
+    { status: "removed", withdrawn: true },
+  );
+  if (removed) {
+    endCallBetween(req.app.get("io"), req.user.id, partnerId);
+    // Without a notification. Not to someone who blocked this user: nothing
+    // they do may reach that person.
+    const { byPartner } = await Block.between(req.user.id, partnerId);
+    if (!byPartner) tellPartner(req, partnerId);
+  }
+  tellSelf(req);
+  res.json({ relation: "none" });
+}, "The contact could not be removed");

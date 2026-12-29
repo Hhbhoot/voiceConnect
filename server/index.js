@@ -9,6 +9,7 @@ import connectDatabase from "./config/database.js";
 
 // Modules
 import authRoutes from "./modules/auth/auth.routes.js";
+import { startDeletionSweeps } from "./modules/user/deletion.service.js";
 import userRoutes from "./modules/user/user.routes.js";
 import chatRoutes from "./modules/chat/chat.routes.js";
 import conversationRoutes from "./modules/chat/conversation.routes.js";
@@ -102,6 +103,7 @@ setTimeout(
     ),
   Number(process.env.CONTACTS_RECHECK_MS) || 5 * 60 * 1000,
 ).unref();
+startDeletionSweeps();
 resetPresence().catch((error) => console.error("Presence reset error:", error));
 
 server.listen(PORT, "0.0.0.0", () => {

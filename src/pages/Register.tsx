@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AuthLayout from "@/components/AuthLayout";
+import ConfirmEmail from "@/components/ConfirmEmail";
 import PasswordInput from "@/components/PasswordInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +15,7 @@ import {
 } from "@/components/ui/select";
 import { useSocket } from "@/contexts/SocketContext";
 import { describeError } from "@/lib/errors";
-import { authService } from "@/services/auth";
+import { EmailNotConfirmedError, authService } from "@/services/auth";
 
 const EMPTY_FORM = {
   username: "",
@@ -65,6 +66,7 @@ const Register = () => {
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState<Errors>({});
   const [isLoading, setIsLoading] = useState(false);
+  const [isConfirming, setIsConfirming] = useState(false);
   const navigate = useNavigate();
   const { connectSocket } = useSocket();
 
@@ -103,11 +105,23 @@ const Register = () => {
       connectSocket(result.user);
       navigate("/dashboard");
     } catch (error) {
-      setErrors({ form: describeError(error) });
+      if (error instanceof EmailNotConfirmedError) setIsConfirming(true);
+      else setErrors({ form: describeError(error) });
     } finally {
       setIsLoading(false);
     }
   };
+
+  if (isConfirming) {
+    return (
+      <ConfirmEmail
+        email={form.email.trim()}
+        password={form.password}
+        backLabel="Change my details"
+        onBack={() => setIsConfirming(false)}
+      />
+    );
+  }
 
   return (
     <AuthLayout

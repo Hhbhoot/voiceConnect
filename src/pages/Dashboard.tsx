@@ -16,13 +16,16 @@ import InstallPrompt from "@/components/InstallPrompt";
 import ListSkeleton from "@/components/ListSkeleton";
 import NotificationPrompt from "@/components/NotificationPrompt";
 import PageHeader from "@/components/PageHeader";
+import { PersonMenu, usePersonDialogs } from "@/components/PersonMenu";
 import SearchInput from "@/components/SearchInput";
 import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { useBlocks } from "@/contexts/BlockContext";
+import { useContacts } from "@/contexts/ContactContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { formatShort } from "@/lib/format";
 import { authService, type User } from "@/services/auth";
+import { chatState } from "@/services/chat";
 
 const Dashboard = () => {
   const [users, setUsers] = useState<User[]>([]);
@@ -34,7 +37,18 @@ const Dashboard = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const { socket, isConnected } = useSocket();
   const { isBlocked } = useBlocks();
+  const { version } = useContacts();
   const navigate = useNavigate();
+
+  // The menu button of the person who was just removed or blocked
+  const menuButtonRef = useRef<HTMLElement | null>(null);
+  const { open: openPersonDialog, dialogs: personDialogs } = usePersonDialogs({
+    hasChat: true,
+    onClosed: (button) => {
+      menuButtonRef.current = button;
+      (button.isConnected ? button : addButtonRef.current)?.focus();
+    },
+  });
 
   // Only the answer to the newest request counts
   const lastRequestRef = useRef(0);
@@ -58,7 +72,7 @@ const Dashboard = () => {
   // Also after reconnecting, as changes may have been missed
   useEffect(() => {
     loadUsers();
-  }, [isConnected]);
+  }, [isConnected, version]);
 
   useEffect(() => {
     if (!socket) return;
@@ -92,8 +106,17 @@ const Dashboard = () => {
     };
   }, [socket]);
 
+  // They disappear from the list a moment later. Continue from there instead of
+  // the top of the page, unless the user has moved on.
+  useEffect(() => {
+    const button = menuButtonRef.current;
+    if (!button || button.isConnected) return;
+    menuButtonRef.current = null;
+    if (document.activeElement === document.body) addButtonRef.current?.focus();
+  }, [users, isBlocked]);
+
   const openChat = (user: User) =>
-    navigate("/chat", { state: { chatUser: user } });
+    navigate("/chat", { state: chatState(user) });
   const call = (user: User, isVideoCall: boolean) =>
     navigate("/call", {
       state: { targetUser: user, isIncoming: false, isVideoCall },
@@ -151,6 +174,7 @@ const Dashboard = () => {
       >
         <Video />
       </IconButton>
+      <PersonMenu person={user} isContact onChoose={openPersonDialog} />
     </li>
   );
 
@@ -182,6 +206,7 @@ const Dashboard = () => {
           addButtonRef.current?.focus();
         }}
       />
+      {personDialogs}
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
           <NotificationPrompt fallback={<InstallPrompt />} />

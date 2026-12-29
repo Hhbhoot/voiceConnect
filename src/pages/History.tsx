@@ -81,7 +81,7 @@ const History = () => {
     "loading",
   );
   const [filter, setFilter] = useState("all");
-  const { isConnected } = useSocket();
+  const { socket, isConnected } = useSocket();
   const { isBlocked } = useBlocks();
   const navigate = useNavigate();
   const ownId = authService.getCurrentUser()?.id;
@@ -103,6 +103,15 @@ const History = () => {
   useEffect(() => {
     load();
   }, [isConnected]);
+
+  // Someone may have deleted their account
+  useEffect(() => {
+    if (!socket) return;
+    socket.on("contacts-changed", load);
+    return () => {
+      socket.off("contacts-changed", load);
+    };
+  }, [socket]);
 
   const callBack = (user: Participant, isVideoCall: boolean) =>
     navigate("/call", {

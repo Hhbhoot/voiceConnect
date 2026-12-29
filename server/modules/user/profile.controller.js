@@ -70,7 +70,13 @@ export const setAvatar = async (req, res) => {
     if (!result?.secure_url || !result.public_id) {
       throw new Error("Cloudinary returned no photo address");
     }
-    await replaceAvatar(req, res, result.secure_url, result.public_id);
+    try {
+      await replaceAvatar(req, res, result.secure_url, result.public_id);
+    } catch (error) {
+      // The account may have been deleted during the upload
+      await deleteImage(result.public_id);
+      throw error;
+    }
   } catch (error) {
     console.error("Profile photo error:", error.message);
     res.status(500).json({ error: "The photo could not be uploaded" });
