@@ -15,12 +15,14 @@ import GroupAvatar from "@/components/GroupAvatar";
 import IconButton from "@/components/IconButton";
 import ListSkeleton from "@/components/ListSkeleton";
 import MessageTicks from "@/components/MessageTicks";
+import MutedIcon from "@/components/MutedIcon";
 import PageHeader from "@/components/PageHeader";
 import SearchInput from "@/components/SearchInput";
 import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { useBlocks } from "@/contexts/BlockContext";
 import { useGroups } from "@/contexts/GroupContext";
+import { useMutes } from "@/contexts/MuteContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { useLoadConversations } from "@/hooks/use-load-conversations";
 import { useOutbox } from "@/hooks/use-outbox";
@@ -148,6 +150,7 @@ interface EntryProps {
   time: string;
   isActive: boolean;
   unreadCount: number;
+  isMuted: boolean;
   note?: string;
   onOpen: () => void;
   children: React.ReactNode; // The latest message
@@ -159,6 +162,7 @@ const Entry = ({
   time,
   isActive,
   unreadCount,
+  isMuted,
   note,
   onOpen,
   children,
@@ -178,13 +182,16 @@ const Entry = ({
         {avatar}
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-2">
-            <span
-              className={cn(
-                "truncate",
-                isUnread ? "font-bold" : "font-semibold",
-              )}
-            >
-              {name}
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span
+                className={cn(
+                  "truncate",
+                  isUnread ? "font-bold" : "font-semibold",
+                )}
+              >
+                {name}
+              </span>
+              {isMuted && <MutedIcon />}
             </span>
             <span className="shrink-0 text-xs text-muted-foreground">
               {formatShort(time)}
@@ -201,7 +208,14 @@ const Entry = ({
               <span className="shrink-0 text-xs font-medium">{note}</span>
             )}
             {isUnread && (
-              <span className="min-w-5 shrink-0 rounded-full bg-primary px-1.5 text-center text-xs font-medium leading-5 text-primary-foreground">
+              <span
+                className={cn(
+                  "min-w-5 shrink-0 rounded-full px-1.5 text-center text-xs font-medium leading-5",
+                  isMuted
+                    ? "bg-muted-foreground text-card"
+                    : "bg-primary text-primary-foreground",
+                )}
+              >
                 {unreadCount > 99 ? "99+" : unreadCount}
                 <span className="sr-only"> unread</span>
               </span>
@@ -225,6 +239,7 @@ const ConversationList = ({
   const navigate = useNavigate();
   const { socket, isConnected } = useSocket();
   const { isBlocked } = useBlocks();
+  const { isMuted } = useMutes();
   const loadConversations = useLoadConversations();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
@@ -438,6 +453,7 @@ const ConversationList = ({
             time={lastMessage.createdAt}
             isActive={_id === activeUserId}
             unreadCount={blocked ? 0 : unreadCount}
+            isMuted={isMuted(_id)}
             note={blocked ? "Blocked" : undefined}
             onOpen={() => navigate("/chat", { state: chatState(user) })}
           >
@@ -463,6 +479,7 @@ const ConversationList = ({
             time={lastActivity(group)}
             isActive={id === activeGroupId}
             unreadCount={unreadCount}
+            isMuted={isMuted(id)}
             onOpen={() => navigate(`/group?id=${id}`)}
           >
             {lastMessage ? (

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  BellOff,
   LogOut,
   MoreVertical,
   Pencil,
@@ -21,8 +22,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/use-toast";
 import { useGroups } from "@/contexts/GroupContext";
+import { useMutes } from "@/contexts/MuteContext";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { describeError } from "@/lib/errors";
 import { formatDay } from "@/lib/format";
@@ -54,6 +58,7 @@ const GroupInfoDialog = ({
 }: GroupInfoDialogProps) => {
   const { toast } = useToast();
   const { update, reload } = useGroups();
+  const { isMuted, setMuted } = useMutes();
   const ownId = useCurrentUser()?.id;
   const { members } = group;
   const isAdmin = members.some((m) => m.id === ownId && m.isAdmin);
@@ -309,6 +314,20 @@ const GroupInfoDialog = ({
                 </li>
               ))}
             </ul>
+            <div className="flex min-h-11 items-center justify-between gap-4 border-t pt-4">
+              <Label
+                htmlFor="mute-group"
+                className="flex items-center gap-2 leading-normal"
+              >
+                <BellOff className="h-4 w-4 shrink-0" aria-hidden />
+                Mute messages
+              </Label>
+              <Switch
+                id="mute-group"
+                checked={isMuted(group.id)}
+                onCheckedChange={(checked) => setMuted(group, checked)}
+              />
+            </div>
             <Button
               variant="outline"
               className="text-destructive hover:text-destructive"

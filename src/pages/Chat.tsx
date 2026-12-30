@@ -11,6 +11,7 @@ import MessageList, { type MessageListHandle } from "@/components/MessageList";
 import MessageMenu from "@/components/MessageMenu";
 import MessageQuote from "@/components/MessageQuote";
 import MessageReactions from "@/components/MessageReactions";
+import MutedIcon from "@/components/MutedIcon";
 import { PersonMenu, usePersonDialogs } from "@/components/PersonMenu";
 import UserAvatar from "@/components/UserAvatar";
 import MessageRow from "@/components/MessageRow";
@@ -20,6 +21,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { API_CONFIG } from "@/config/env";
 import { useBlocks } from "@/contexts/BlockContext";
 import { useContacts } from "@/contexts/ContactContext";
+import { useMutes } from "@/contexts/MuteContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { useMessageActions } from "@/hooks/use-message-actions";
 import { useOutbox } from "@/hooks/use-outbox";
@@ -67,6 +69,7 @@ const Chat = () => {
   const { socket, isConnected } = useSocket();
   const { isBlocked, isSaving, unblock } = useBlocks();
   const contacts = useContacts();
+  const { isMuted } = useMutes();
 
   // Get chat partner from navigation state
   const state = location.state as ReturnType<typeof chatState> | null;
@@ -741,9 +744,12 @@ const Chat = () => {
         </IconButton>
         <UserAvatar user={partner} online={isOnline && canWrite} />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate font-semibold leading-tight">
-            {partner.username}
-          </h1>
+          <div className="flex items-center gap-1.5">
+            <h1 className="truncate font-semibold leading-tight">
+              {partner.username}
+            </h1>
+            {isMuted(partner.id) && <MutedIcon />}
+          </div>
           <p className="text-sm text-muted-foreground" aria-live="polite">
             {blocked
               ? "Blocked"
@@ -780,6 +786,7 @@ const Chat = () => {
           <PersonMenu
             person={partner}
             isContact={canWrite}
+            canMute={canWrite || isMuted(partner.id)}
             onChoose={openPersonDialog}
           />
         </div>
