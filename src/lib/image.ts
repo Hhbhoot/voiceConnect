@@ -4,6 +4,8 @@ export const toSquareJpeg = async (file: Blob, size = 512): Promise<Blob> => {
   // Turned the right way up, as phones store photos sideways
   const image = await createImageBitmap(file, {
     imageOrientation: "from-image",
+  }).catch(() => {
+    throw new Error("This photo could not be read. Try another one.");
   });
   const side = Math.min(image.width, image.height);
   const canvas = document.createElement("canvas");
