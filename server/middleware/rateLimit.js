@@ -106,6 +106,15 @@ export const createGroupLimiter = createLimiter({
   message: { error: "Too many new groups. Please try again in an hour." },
 });
 
+// Notifying the same people again and again, by removing and adding them
+export const addMembersLimiter = createLimiter({
+  windowMs: 60 * MINUTE,
+  limit: 60,
+  skipFailedRequests: true,
+  keyGenerator: (req) => req.user.id,
+  message: { error: "Too many people added. Please try again in an hour." },
+});
+
 export const reportLimiter = createLimiter({
   windowMs: 60 * MINUTE,
   limit: 10,

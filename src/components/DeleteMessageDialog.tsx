@@ -11,12 +11,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/use-toast";
 import type { Message } from "@/lib/messages";
-import { messageService } from "@/services/messages";
+import type { MessageService } from "@/services/messages";
 
 interface DeleteMessageDialogProps {
   message: Message | null; // The dialog is open while there is one
   isOwn: boolean;
-  partnerName: string;
+  partnerName?: string; // Not in groups
+  service: MessageService;
   onClose: () => void;
   onDeletedForEveryone: (message: Message) => void;
   onDeletedForMe: (messageId: string) => void;
@@ -27,6 +28,7 @@ const DeleteMessageDialog = ({
   message,
   isOwn,
   partnerName,
+  service,
   onClose,
   onDeletedForEveryone,
   onDeletedForMe,
@@ -66,8 +68,8 @@ const DeleteMessageDialog = ({
           <AlertDialogTitle>Delete message?</AlertDialogTitle>
           <AlertDialogDescription>
             {canDeleteForEveryone
-              ? `If you delete it for everyone, ${partnerName} sees that a message was deleted, but may have read it already.`
-              : `It is only deleted for you. ${partnerName} can still see it.`}
+              ? `If you delete it for everyone, ${partnerName ? `${partnerName} sees` : "the others see"} that a message was deleted, but may have read it already.`
+              : `It is only deleted for you. ${partnerName ?? "The others"} can still see it.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="gap-2 sm:space-x-0">
@@ -79,7 +81,7 @@ const DeleteMessageDialog = ({
             disabled={isDeleting}
             onClick={() =>
               run(async () => {
-                await messageService.deleteForMe(message!.id);
+                await service.deleteForMe(message!.id);
                 onDeletedForMe(message!.id);
               })
             }
@@ -93,7 +95,7 @@ const DeleteMessageDialog = ({
               onClick={() =>
                 run(async () =>
                   onDeletedForEveryone(
-                    await messageService.deleteForEveryone(message!.id),
+                    await service.deleteForEveryone(message!.id),
                   ),
                 )
               }

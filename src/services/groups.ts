@@ -2,6 +2,7 @@ import { API_CONFIG } from "@/config/env";
 import { fromGroup, type Message } from "@/lib/messages";
 import { authFetch } from "./auth";
 import type { Person } from "./contacts";
+import { createMessageService } from "./messages";
 
 export const MAX_GROUP_MEMBERS = 50; // Same limits as the server
 export const MAX_GROUP_NAME_LENGTH = 50;
@@ -18,6 +19,13 @@ export interface Group {
   members: GroupMember[];
   lastMessage?: Message;
   unreadCount: number;
+}
+
+// Of one of the user's own messages. User ids.
+export interface Readers {
+  areReceiptsOff: boolean; // The user's own: then nobody is shown
+  readBy: string[];
+  others: string[]; // Also those who do not share read receipts
 }
 
 // Some of the chosen people cannot be added
@@ -46,6 +54,16 @@ const fromServer = (group: any): Group => ({
   lastMessage: group.lastMessage && fromGroup(group.lastMessage),
 });
 
+const withBody = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+// Editing, deleting and reacting
+export const groupMessageService = (groupId: string) =>
+  createMessageService(`/groups/${groupId}/messages`, fromGroup);
+
 export const groupService = {
   getAll: async (): Promise<Group[]> => (await request("")).map(fromServer),
   // A retry with the same clientId never creates a second group
@@ -53,14 +71,26 @@ export const groupService = {
     name: string;
     memberIds: string[];
     clientId: string;
-  }): Promise<Group> =>
+  }): Promise<Group> => fromServer(await request("", withBody("POST", group))),
+  addMembers: async (groupId: string, memberIds: string[]): Promise<Group> =>
     fromServer(
-      await request("", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(group),
+      await request(`/${groupId}/members`, withBody("POST", { memberIds })),
+    ),
+  // The user can remove themselves, which is leaving
+  removeMember: (groupId: string, userId: string): Promise<unknown> =>
+    request(`/${groupId}/members/${userId}`, { method: "DELETE" }),
+  setAdmin: async (
+    groupId: string,
+    userId: string,
+    isAdmin: boolean,
+  ): Promise<Group> =>
+    fromServer(
+      await request(`/${groupId}/members/${userId}/admin`, {
+        method: isAdmin ? "PUT" : "DELETE",
       }),
     ),
+  getReaders: (groupId: string, messageId: string): Promise<Readers> =>
+    request(`/${groupId}/messages/${messageId}/readers`),
   // Oldest first
   getMessages: async (
     groupId: string,

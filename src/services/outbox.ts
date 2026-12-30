@@ -159,7 +159,10 @@ const send = async (message: OutboxMessage): Promise<Message | null> => {
         replyTo: message.replyTo?.id,
       },
     });
-  if (reply.ok) return groupId ? fromGroup(reply.message) : reply.message;
+  if (reply.ok) {
+    // Null if it was deleted on another device meanwhile
+    return groupId && reply.message ? fromGroup(reply.message) : reply.message;
+  }
   throw reply.retry
     ? new ServerError(reply.error)
     : new RefusedError(reply.error);

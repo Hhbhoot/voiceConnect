@@ -1,6 +1,6 @@
 import Block from "../block/block.model.js";
 import Contact from "../contact/contact.model.js";
-import { leaveAllGroups } from "../group/group.service.js";
+import { eraseEmptyGroups, leaveAllGroups } from "../group/group.service.js";
 import GroupMessage from "../group/groupMessage.model.js";
 import Message from "../chat/message.model.js";
 import PushSubscription from "../push/push.model.js";
@@ -8,6 +8,7 @@ import {
   deleteChatFile,
   deleteChatFiles,
   deleteImage,
+  isHopeless,
   isUploadAvailable,
 } from "../../service/cloudinary.service.js";
 import Deletion from "./deletion.model.js";
@@ -18,9 +19,6 @@ import User from "./user.model.js";
 const settleTime = () => Number(process.env.DELETION_SETTLE_MS) || 5 * 60000;
 const sweepInterval = () =>
   Number(process.env.DELETION_SWEEP_MS) || 10 * 60 * 1000;
-
-// Cloudinary answers this for a file it can never delete: trying again is no use
-const isHopeless = ({ http_code }) => http_code === 400 || http_code === 404;
 
 // Deletes what others sent to this user, with the photo or recording. The message
 // goes last: it says where the file is.
@@ -57,7 +55,7 @@ const erase = async ({ _id, user, avatarPublicId, createdAt }) => {
     PushSubscription.deleteMany({ user }),
     Contact.deleteMany(either("requester", "recipient")),
     Block.deleteMany(either("blocker", "blocked")),
-    leaveAllGroups(user),
+    leaveAllGroups(user).then(eraseEmptyGroups),
   ]);
 
   if (isUploadAvailable()) {
@@ -96,6 +94,7 @@ const sweep = async (filter) => {
     // First, as waiting for the file storage can take long
     await User.deleteMany({ _id: { $in: deletions.map(({ user }) => user) } });
     for (const deletion of deletions) await eraseInBackground(deletion);
+    await eraseEmptyGroups(); // Those that could not be erased at once
   } catch (error) {
     console.error("Deleted accounts could not be checked:", error);
   }

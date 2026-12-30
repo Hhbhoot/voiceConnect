@@ -155,7 +155,12 @@ const MessageRow = ({
           {!isOwn && !message.delivery && menu}
         </div>
 
-        {!message.isDeleted && reactions}
+        {!message.isDeleted && reactions && (
+          // Below the bubble, not the picture of its author
+          <div className={cn("max-w-[85%]", author && "ml-10")}>
+            {reactions}
+          </div>
+        )}
 
         {message.delivery === "failed" && (
           <div

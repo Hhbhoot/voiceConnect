@@ -453,7 +453,6 @@ const ConversationList = ({
     .filter((group) => isMatch(group.name))
     .map((group) => {
       const { id, name, lastMessage, unreadCount } = group;
-      const creator = group.members.find((m) => m.id === group.createdBy);
       return {
         time: lastActivity(group),
         element: (
@@ -476,9 +475,7 @@ const ConversationList = ({
               <span className="truncate">
                 {group.createdBy === ownId
                   ? "You created this group"
-                  : creator
-                    ? `${creator.username} added you`
-                    : "New group"}
+                  : "You were added to this group"}
               </span>
             )}
           </Entry>

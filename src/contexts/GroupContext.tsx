@@ -9,7 +9,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/components/ui/use-toast";
 import { useSocket } from "@/contexts/SocketContext";
-import { addToGroup, renameMember } from "@/lib/groups";
+import { setDraft, setDraftReply } from "@/lib/drafts";
+import { addToGroup, changeInGroup, renameMember } from "@/lib/groups";
 import { describeMessage, fromGroup, type Message } from "@/lib/messages";
 import { authService } from "@/services/auth";
 import type { Person } from "@/services/contacts";
@@ -22,12 +23,15 @@ interface GroupContextType {
   isLoaded: boolean;
   hasFailed: boolean; // The newest request did
   reload: () => Promise<Group[] | null>; // Null if it failed
-  add: (group: Group) => void; // One the user just created
+  put: (group: Group) => void; // One the user just created or changed
+  drop: (groupId: string) => void; // One the user just left
   unreadCount: number; // In all groups
 }
 
 interface GroupsChanged {
   added?: { id: string; name: string; by: string };
+  removed?: { id: string; name: string; by: string };
+  madeAdmin?: { id: string; name: string };
 }
 
 interface GroupRead {
@@ -51,6 +55,15 @@ export const useOpenGroupId = () => {
   return pathname === "/group"
     ? (new URLSearchParams(search).get("id") ?? undefined)
     : undefined;
+};
+
+// What the user wrote for a group they are no longer in
+const discardUnsent = (groupId: string) => {
+  setDraft(groupId, "");
+  setDraftReply(groupId);
+  for (const message of outbox.getMessages()) {
+    if (message.groupId === groupId) outbox.remove(message.clientId);
+  }
 };
 
 // The groups of the user, with what is new in them
@@ -91,12 +104,23 @@ export const GroupProvider: React.FC<{ children: React.ReactNode }> = ({
       setGroups(loaded);
       setIsLoaded(true);
       setHasFailed(false);
+      // Refused, as the user was removed meanwhile: nothing shows them any more
+      for (const { groupId, delivery } of outbox.getMessages()) {
+        const isGone = groupId && !loaded.some((g) => g.id === groupId);
+        if (isGone && delivery === "failed") discardUnsent(groupId);
+      }
       return loaded;
     } catch (error) {
       console.error("Error loading groups:", error);
       if (request === lastRequestRef.current) setHasFailed(true);
       return null;
     }
+  };
+
+  const drop = (groupId: string) => {
+    changesRef.current += 1;
+    setGroups((prev) => prev.filter((g) => g.id !== groupId));
+    discardUnsent(groupId);
   };
 
   // Also after reconnecting, as messages may have been missed
@@ -143,9 +167,35 @@ export const GroupProvider: React.FC<{ children: React.ReactNode }> = ({
       });
     };
 
-    const handleChanged = ({ added }: GroupsChanged) => {
+    const handleChanged = ({ added, removed, madeAdmin }: GroupsChanged) => {
+      changesRef.current += 1;
+      if (removed) {
+        if (placeRef.current.openGroupId === removed.id) navigate("/messages");
+        drop(removed.id);
+        toast({
+          title: removed.name,
+          description: `${removed.by} removed you from this group`,
+        });
+      }
       reload();
       if (added) announce(added, `${added.by} added you to this group`);
+      if (madeAdmin) {
+        toast({
+          title: madeAdmin.name,
+          description: "You are now an admin of this group",
+        });
+      }
+    };
+
+    const handleMessageChanged = (data: Message & { groupId: string }) => {
+      changesRef.current += 1;
+      setGroups((prev) => changeInGroup(prev, fromGroup(data)));
+      if (data.isDeleted) reload(); // It may have been unread
+    };
+
+    const handleMessageRemoved = () => {
+      changesRef.current += 1;
+      reload(); // Another message may be the latest now
     };
 
     const show = (message: Message, isUnread: boolean) => {
@@ -185,25 +235,31 @@ export const GroupProvider: React.FC<{ children: React.ReactNode }> = ({
 
     socket.on("groups-changed", handleChanged);
     socket.on("group-message", handleMessage);
+    socket.on("group-message-changed", handleMessageChanged);
+    socket.on("group-message-removed", handleMessageRemoved);
     socket.on("group-read", handleRead);
     socket.on("user-updated", handleProfile);
     return () => {
       stopListening();
       socket.off("groups-changed", handleChanged);
       socket.off("group-message", handleMessage);
+      socket.off("group-message-changed", handleMessageChanged);
+      socket.off("group-message-removed", handleMessageRemoved);
       socket.off("group-read", handleRead);
       socket.off("user-updated", handleProfile);
     };
   }, [socket, navigate, toast]);
 
-  const add = (group: Group) =>
+  const put = (group: Group) => {
+    changesRef.current += 1;
     setGroups((prev) => [group, ...prev.filter((g) => g.id !== group.id)]);
+  };
 
   const unreadCount = groups.reduce((sum, g) => sum + g.unreadCount, 0);
 
   return (
     <GroupContext.Provider
-      value={{ groups, isLoaded, hasFailed, reload, add, unreadCount }}
+      value={{ groups, isLoaded, hasFailed, reload, put, drop, unreadCount }}
     >
       {children}
     </GroupContext.Provider>

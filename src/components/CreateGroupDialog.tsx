@@ -2,10 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Users } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import EmptyState from "@/components/EmptyState";
-import SearchInput from "@/components/SearchInput";
-import UserAvatar from "@/components/UserAvatar";
+import PeoplePicker from "@/components/PeoplePicker";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -18,9 +16,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
 import { useGroups } from "@/contexts/GroupContext";
+import { useContactList } from "@/hooks/use-contact-list";
 import { describeError } from "@/lib/errors";
+import { describeRefused } from "@/lib/groups";
 import { createId } from "@/lib/utils";
-import { authService, type User } from "@/services/auth";
 import {
   MAX_GROUP_MEMBERS,
   MAX_GROUP_NAME_LENGTH,
@@ -37,11 +36,9 @@ interface CreateGroupFormProps {
 const CreateGroupForm = ({ onCreated }: CreateGroupFormProps) => {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { add } = useGroups();
-  const [contacts, setContacts] = useState<User[]>();
-  const [hasFailed, setHasFailed] = useState(false);
+  const { put } = useGroups();
+  const { contacts, hasFailed, load } = useContactList();
   const [name, setName] = useState("");
-  const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -49,20 +46,9 @@ const CreateGroupForm = ({ onCreated }: CreateGroupFormProps) => {
   // Kept for a retry: the answer to the first attempt may have been lost
   const attemptRef = useRef({ key: "", clientId: "" });
 
-  const load = async () => {
-    setHasFailed(false);
-    try {
-      const people = await authService.getUsers();
-      setContacts(people.sort((a, b) => a.username.localeCompare(b.username)));
-    } catch (failure) {
-      console.error("Error loading contacts:", failure);
-      setHasFailed(true);
-    }
-  };
   const isOpenRef = useRef(true);
   useEffect(() => {
     isOpenRef.current = true;
-    load();
     return () => {
       isOpenRef.current = false;
     };
@@ -73,15 +59,6 @@ const CreateGroupForm = ({ onCreated }: CreateGroupFormProps) => {
     setChosen((prev) =>
       prev.includes(id) ? prev.filter((other) => other !== id) : [...prev, id],
     );
-  };
-
-  const describeRefused = ({ ids }: MembersRefusedError) => {
-    const names = (contacts ?? [])
-      .filter((person) => ids.includes(person.id))
-      .map((person) => person.username);
-    return names.length > 0
-      ? `You cannot add ${names.join(", ")} to a group.`
-      : "Some of these people cannot be added to a group.";
   };
 
   const submit = async (event: React.FormEvent) => {
@@ -108,13 +85,13 @@ const CreateGroupForm = ({ onCreated }: CreateGroupFormProps) => {
         memberIds: chosen,
         clientId: attemptRef.current.clientId,
       });
-      add(group);
+      put(group);
       if (isOpenRef.current) onCreated(group.id);
     } catch (failure) {
       console.error("Error creating group:", failure);
       const text =
         failure instanceof MembersRefusedError
-          ? describeRefused(failure)
+          ? describeRefused(failure.ids, contacts)
           : describeError(failure);
       setError(text);
       if (!isOpenRef.current) {
@@ -155,12 +132,6 @@ const CreateGroupForm = ({ onCreated }: CreateGroupFormProps) => {
     );
   }
 
-  const text = query.trim().toLowerCase();
-  const matches = (contacts ?? []).filter((person) =>
-    person.username.toLowerCase().includes(text),
-  );
-  const isFull = chosen.length >= MAX_OTHERS;
-
   return (
     <form onSubmit={submit} className="flex min-w-0 flex-col gap-4">
       <div className="space-y-2">
@@ -178,67 +149,12 @@ const CreateGroupForm = ({ onCreated }: CreateGroupFormProps) => {
           enterKeyHint="done"
         />
       </div>
-      <div className="min-w-0 space-y-2">
-        <p className="flex justify-between gap-2 text-sm font-medium">
-          People
-          <span
-            className="font-normal text-muted-foreground"
-            aria-live="polite"
-          >
-            {isFull
-              ? `${chosen.length} chosen, the most`
-              : `${chosen.length} chosen`}
-          </span>
-        </p>
-        {/* Enter in the search must not create the group already */}
-        <div
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.preventDefault();
-          }}
-        >
-          <SearchInput
-            label="Search contacts"
-            value={query}
-            onChange={setQuery}
-          />
-        </div>
-        <ul className="relative h-[min(16rem,32dvh)] overflow-y-auto">
-          {!contacts && (
-            <li className="py-8 text-center text-sm text-muted-foreground">
-              Loading contacts...
-            </li>
-          )}
-          {contacts && matches.length === 0 && (
-            <li className="py-8 text-center text-sm text-muted-foreground">
-              Nobody found.
-            </li>
-          )}
-          {matches.map((person) => {
-            const isChosen = chosen.includes(person.id);
-            const isDisabled = isFull && !isChosen;
-            return (
-              <li key={person.id}>
-                <Label
-                  htmlFor={`member-${person.id}`}
-                  className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-base hover:bg-accent has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"
-                >
-                  <UserAvatar user={person} />
-                  <span className="min-w-0 flex-1 truncate leading-normal">
-                    {person.username}
-                  </span>
-                  <Checkbox
-                    id={`member-${person.id}`}
-                    checked={isChosen}
-                    disabled={isDisabled}
-                    onCheckedChange={() => toggle(person.id)}
-                    className="h-5 w-5"
-                  />
-                </Label>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+      <PeoplePicker
+        people={contacts}
+        chosen={chosen}
+        onToggle={toggle}
+        limit={MAX_OTHERS}
+      />
       <p role="alert" className="text-sm text-destructive empty:hidden">
         {error}
       </p>
