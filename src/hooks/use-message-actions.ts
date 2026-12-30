@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useToast } from "@/components/ui/use-toast";
-import { getDraftReply, setDraftReply } from "@/lib/drafts";
+import {
+  dropFailedEdit,
+  getDraftReply,
+  getFailedEdit,
+  getUnsavedEdit,
+  keepFailedEdit,
+  onFailedEdit,
+  setDraftReply,
+  startSavingEdit,
+  updateFailedEdit,
+} from "@/lib/drafts";
 import {
   sumUpReactions,
   toQuote,
@@ -46,8 +56,6 @@ export const useMessageActions = ({
   onChanged,
 }: Options) => {
   const { toast } = useToast();
-  const chatIdRef = useRef(chatId);
-  chatIdRef.current = chatId;
   // The message being answered or edited
   const [target, setTarget] = useState<Target | null>(() => findReply(chatId));
   const targetMessage =
@@ -58,6 +66,8 @@ export const useMessageActions = ({
     text: "",
     reply: null,
   });
+  // A failed edit waits until a reply that was started after it is sent
+  const isReplyFirstRef = useRef(false);
   // Kept with the draft when another chat is opened
   useEffect(() => {
     const reply = isEditing ? draftRef.current.reply : target;
@@ -91,20 +101,25 @@ export const useMessageActions = ({
 
   // Back to writing a new message
   const leaveTarget = () => {
-    if (isEditing) setText(draftRef.current.text);
+    if (isEditing) {
+      setText(draftRef.current.text);
+      // Kept if it can be changed again later, such as after unblocking
+      if (canWrite) dropFailedEdit(target.message.id);
+    }
     setTarget(isEditing ? draftRef.current.reply : null);
   };
 
   const startReply = (message: Message) => {
-    leaveTarget();
+    if (isEditing) setText(draftRef.current.text);
+    isReplyFirstRef.current = true;
     setTarget({ action: "reply", message });
     inputRef.current?.focus();
   };
 
-  const startEdit = (message: Message, content = message.content) => {
+  const startEdit = (message: Message) => {
     if (!isEditing) Object.assign(draftRef.current, { text, reply: target });
     setTarget({ action: "edit", message });
-    setText(content);
+    setText(getUnsavedEdit(message.id) ?? message.content);
     inputRef.current?.focus();
   };
 
@@ -115,34 +130,72 @@ export const useMessageActions = ({
     if (isTargetGone) leaveTarget();
   }, [isTargetGone, target]);
 
-  // As it is once an edit was saved or refused
-  const latestRef = useRef({ isEditing, startEdit });
-  latestRef.current = { isEditing, startEdit };
-  const isShownRef = useRef(true);
+  // Goes on with changes that could not be saved, one message at a time. What is
+  // in the box now becomes the draft.
+  const resumeEdit = () => {
+    if (!chatId || !canWrite || isEditing || isReplyFirstRef.current) {
+      return false;
+    }
+    const edit = getFailedEdit(chatId);
+    if (!edit) return false;
+    Object.assign(draftRef.current, { text, reply: target });
+    setTarget({ action: "edit", message: edit.message });
+    setText(edit.content);
+    return true;
+  };
   useEffect(() => {
-    isShownRef.current = true;
-    return () => {
-      isShownRef.current = false;
-    };
-  }, []);
+    if (target?.action !== "reply") isReplyFirstRef.current = false;
+    resumeEdit();
+  }, [target, canWrite]);
+  const resumeRef = useRef(resumeEdit);
+  resumeRef.current = resumeEdit;
+  useEffect(
+    () =>
+      onFailedEdit(() => {
+        if (resumeRef.current()) inputRef.current?.focus();
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (isEditing) updateFailedEdit(target.message.id, text);
+  }, [text]);
 
-  // The user can go on writing meanwhile
+  // For another chat, with what was written there before
+  const open = (draft: string) => {
+    isReplyFirstRef.current = false;
+    const reply = findReply(chatId);
+    const edit = chatId && canWrite && getFailedEdit(chatId);
+    if (edit) draftRef.current = { text: draft, reply };
+    setTarget(edit ? { action: "edit", message: edit.message } : reply);
+    setText(edit ? edit.content : draft);
+  };
+
+  // The user can go on writing meanwhile, and even change the message again
+  const editedRef = useRef<{ id?: string; text: string }>();
+  editedRef.current = { id: isEditing ? target.message.id : undefined, text };
   const saveEdit = async (content: string) => {
     const message = targetMessage!;
     leaveTarget();
+    const endSaving = startSavingEdit(message.id, content);
     try {
       onChanged(await service.edit(message.id, content));
+      endSaving();
     } catch (error) {
+      // A newer change replaced it, or this user signed out
+      if (!endSaving() || !chatId) return;
+      const reason = (error as Error).message.replace(/[^.!?]$/, "$&.");
       toast({
         title: "Message could not be changed",
-        description: (error as Error).message,
+        description: `${reason} Your text is kept in the chat.`,
         variant: "destructive",
       });
-      // Nothing written is lost: what is in the box now becomes the draft
-      const { isEditing, startEdit } = latestRef.current;
-      const isSameChat =
-        isShownRef.current && chatIdRef.current === message.recipientId;
-      if (isSameChat && !isEditing) startEdit(message, content);
+      const edited = editedRef.current;
+      const isEditedAgain = edited?.id === message.id;
+      keepFailedEdit({
+        chatId,
+        message,
+        content: isEditedAgain ? edited.text : content,
+      });
     }
   };
 
@@ -203,6 +256,8 @@ export const useMessageActions = ({
     currentQuote,
     noteChanged,
     noteRemoved,
-    reset: () => setTarget(findReply(chatId)), // For another chat
+    open,
+    // What to keep as the draft of this chat: not a message that is edited
+    getDraftText: () => (isEditing ? draftRef.current.text : text),
   };
 };

@@ -136,9 +136,8 @@ const GroupConversation = ({ group }: { group: Group }) => {
   });
   const { isEditing } = actions;
 
-  // Not the text of a message that is being edited
   useEffect(() => {
-    if (!isEditing) setDraft(group.id, newMessage);
+    setDraft(group.id, actions.getDraftText());
   }, [newMessage, isEditing]);
 
   // The newest messages: on opening the group and after every reconnect

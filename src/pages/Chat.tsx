@@ -156,8 +156,7 @@ const Chat = () => {
 
     // Start empty when switching to another person, who has their own draft
     shownUserIdRef.current = chatUser.id;
-    setNewMessage(getDraft(chatUser.id));
-    actions.reset();
+    actions.open(getDraft(chatUser.id));
     setDeleting(null);
     setMessages([]);
     setHasOlder(false);
@@ -175,8 +174,8 @@ const Chat = () => {
 
   // Must come after the effect above, which changes whose draft this is
   useEffect(() => {
-    if (shownUserIdRef.current && !isEditing) {
-      setDraft(shownUserIdRef.current, newMessage);
+    if (shownUserIdRef.current) {
+      setDraft(shownUserIdRef.current, actions.getDraftText());
     }
   }, [newMessage, isEditing]);
 
