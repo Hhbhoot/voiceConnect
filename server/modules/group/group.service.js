@@ -48,9 +48,9 @@ export const describeGroups = async (groups, userId) => {
             const { id, username, avatar } = people.get(String(user));
             return { id, username, avatar, isAdmin };
           }),
-        lastMessage:
-          lastMessage &&
-          toGroupMessage(lastMessage, people.get(String(lastMessage.sender))),
+        lastMessage: people.has(String(lastMessage?.sender))
+          ? toGroupMessage(lastMessage, people.get(String(lastMessage.sender)))
+          : undefined,
         unreadCount,
       };
     })

@@ -7,7 +7,11 @@ export const createGroupSchema = z.object({
     .string({ error: "Give the group a name" })
     .trim()
     .min(1, "Give the group a name")
-    .max(MAX_NAME_LENGTH, `Use up to ${MAX_NAME_LENGTH} characters`),
+    // As the app and the database count: an emoji is two or more
+    .refine(
+      (name) => name.length <= MAX_NAME_LENGTH,
+      `Use up to ${MAX_NAME_LENGTH} characters`,
+    ),
   // Without the person who creates it
   memberIds: z
     .array(

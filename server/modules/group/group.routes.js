@@ -7,7 +7,12 @@ const router = express.Router();
 
 router.use(verifyToken);
 router.get("/", groupController.getGroups);
-router.post("/", createGroupLimiter, groupController.createGroup);
+router.post(
+  "/",
+  groupController.returnCreated,
+  createGroupLimiter,
+  groupController.createGroup,
+);
 router.get("/:groupId/messages", groupController.getMessages);
 
 export default router;

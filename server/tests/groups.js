@@ -107,6 +107,7 @@ test("names and members are checked", async () => {
   const cases = [
     [{ name: "   " }, 400],
     [{ name: "x".repeat(51) }, 400],
+    [{ name: "😀".repeat(26) }, 400],
     [{ name: { $ne: 1 } }, 400],
     [{ memberIds: [] }, 400],
     [{ memberIds: "all" }, 400],
@@ -190,6 +191,40 @@ test("a retry does not send a message twice", async () => {
   assert.equal(events(bobSocket, "group-message").length, 1);
 });
 
+test("the id of a message in another group is not taken for a retry", async () => {
+  const first = await createGroup(alice, [bob]);
+  const second = await createGroup(bob, [alice]);
+  await send(aliceSocket, first, { clientId: "same" });
+  const reply = await send(aliceSocket, second, { clientId: "same" });
+  assert.equal(reply.ok, false);
+  assert.equal(reply.retry, undefined);
+  // Without an id, nothing is a retry
+  for (let i = 0; i < 2; i++) {
+    const { ok } = await send(aliceSocket, second, { clientId: "" });
+    assert.equal(ok, true);
+  }
+  assert.equal((await history(bob, second)).length, 2);
+});
+
+test("messages of the same millisecond are not all read at once", async () => {
+  const group = await createGroup(bob, [alice]);
+  for (const content of ["1", "2", "3"]) {
+    await send(aliceSocket, group, { content });
+  }
+  await database
+    .collection("groupmessages")
+    .updateMany({ group: id(group.id) }, { $set: { createdAt: new Date() } });
+  const messages = await history(bob, group);
+  for (const [index, left] of [2, 1, 0].entries()) {
+    bobSocket.emit("group-read", {
+      groupId: group.id,
+      messageId: messages[index].id,
+    });
+    await wait(100);
+    assert.equal((await find(bob, group)).unreadCount, left);
+  }
+});
+
 test("photos, voice messages and GIFs", async () => {
   const group = await createGroup(alice, [bob]);
   const photo = {
@@ -228,6 +263,11 @@ test("wrong messages are refused", async () => {
     [group.id, { content: "   " }],
     [group.id, { content: "x".repeat(1001) }],
     [group.id, { content: "x", type: "system" }],
+    [group.id, { content: "x", type: "image", imageUrl: { toString: 1 } }],
+    [
+      group.id,
+      { content: "x", type: "image", imageUrl: "u", caption: "c".repeat(1001) },
+    ],
     [group.id, { content: "x", senderId: bob.user.id }],
   ]) {
     const reply = await aliceSocket
@@ -411,6 +451,12 @@ test("the number of new groups per hour is limited", async () => {
     answers.push((await create(jane, [dave])).status);
   }
   assert.deepEqual(answers, [...Array(20).fill(201), 429]);
+  // Not for one that exists already
+  await database
+    .collection("groups")
+    .updateOne({ createdBy: id(jane.user.id) }, { $set: { clientId: "last" } });
+  const retry = await create(jane, [dave], { clientId: "last" });
+  assert.equal(retry.status, 200);
 });
 
 test("a group without members is erased", async () => {

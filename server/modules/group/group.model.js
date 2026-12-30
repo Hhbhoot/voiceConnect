@@ -11,8 +11,12 @@ const memberSchema = new mongoose.Schema(
     isAdmin: { type: Boolean, default: false },
     // Members do not see what was written before
     joinedAt: { type: Date, required: true },
-    // When the newest message this member has seen was sent
-    lastReadAt: Date,
+    // The newest message this member has seen. The id separates messages sent in
+    // the same millisecond. Compared as a whole: the order of the fields counts.
+    lastRead: {
+      at: Date,
+      message: mongoose.Schema.Types.ObjectId,
+    },
   },
   { _id: false },
 );
@@ -93,7 +97,8 @@ groupSchema.statics.getActivity = async function (userId, groupIds) {
         let: {
           group: "$_id",
           joinedAt: "$members.joinedAt",
-          readAt: { $ifNull: ["$members.lastReadAt", new Date(0)] },
+          readAt: { $ifNull: ["$members.lastRead.at", new Date(0)] },
+          readId: "$members.lastRead.message",
         },
         pipeline: [
           {
@@ -102,7 +107,13 @@ groupSchema.statics.getActivity = async function (userId, groupIds) {
                 $and: [
                   ofGroup,
                   { $gte: ["$createdAt", "$$joinedAt"] },
-                  { $gt: ["$createdAt", "$$readAt"] },
+                  { $gte: ["$createdAt", "$$readAt"] },
+                  {
+                    $or: [
+                      { $gt: ["$createdAt", "$$readAt"] },
+                      { $gt: ["$_id", "$$readId"] },
+                    ],
+                  },
                   { $ne: ["$sender", id] },
                 ],
               },

@@ -12,7 +12,7 @@ import GroupMessage from "./groupMessage.model.js";
 const DAY = 24 * 60 * 60;
 
 const getClientId = ({ clientId }) =>
-  typeof clientId === "string" ? clientId : undefined;
+  typeof clientId === "string" && clientId ? clientId : undefined;
 
 // The message saved by an earlier attempt to send this one
 const findSaved = (socket, clientId) =>
@@ -65,6 +65,15 @@ export default (io, socket) => {
       }
 
       const { saved, isNew } = await saveMessage(socket, group, message);
+      if (!saved.group.equals(group._id)) {
+        return respond({ ok: false, error: "This message was already sent" });
+      }
+      // The account may have been deleted, with its messages, just before this
+      // one was saved
+      if (isNew && !(await User.exists({ _id: socket.userId }))) {
+        await GroupMessage.deleteOne({ _id: saved._id });
+        return respond({ ok: false, error: "You are not in this group" });
+      }
       const event = toGroupMessage(saved, sender);
       respond({ ok: true, message: event });
       if (!isNew) return;
@@ -117,7 +126,14 @@ export default (io, socket) => {
       if (!message) return;
       const { modifiedCount } = await Group.updateOne(
         { _id: groupId, "members.user": socket.userId },
-        { $max: { "members.$.lastReadAt": message.createdAt } },
+        {
+          $max: {
+            "members.$.lastRead": {
+              at: message.createdAt,
+              message: message._id,
+            },
+          },
+        },
         { timestamps: false },
       );
       if (modifiedCount === 0) return;

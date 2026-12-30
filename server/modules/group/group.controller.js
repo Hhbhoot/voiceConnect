@@ -36,12 +36,19 @@ export const getGroups = handle(async (req, res) => {
 const findCreated = (req, clientId) =>
   clientId ? Group.findOne({ createdBy: req.user._id, clientId }) : null;
 
+// Before the limit of new groups: created by an earlier attempt whose answer
+// got lost
+export const returnCreated = (req, res, next) =>
+  handle(async () => {
+    const { clientId } = req.body ?? {};
+    const created =
+      typeof clientId === "string" && (await findCreated(req, clientId));
+    if (created) await respond(req, res, 200, created);
+    else next();
+  }, "The group could not be created")(req, res);
+
 export const createGroup = handle(async (req, res) => {
   const { name, memberIds, clientId } = createGroupSchema.parse(req.body ?? {});
-  // Created by an earlier attempt whose answer got lost
-  const created = await findCreated(req, clientId);
-  if (created) return respond(req, res, 200, created);
-
   const others = [...new Set(memberIds)].filter((id) => id !== req.user.id);
   if (others.length === 0) {
     return res.status(400).json({ error: "Choose at least one person" });
@@ -69,7 +76,7 @@ export const createGroup = handle(async (req, res) => {
     group = await Group.create({
       name,
       createdBy: req.user._id,
-      clientId,
+      clientId: clientId || undefined,
       members: [
         { user: req.user._id, isAdmin: true, joinedAt },
         ...others.map((user) => ({ user, joinedAt })),
