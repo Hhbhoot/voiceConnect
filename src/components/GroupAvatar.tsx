@@ -1,17 +1,23 @@
 import { Users } from "lucide-react";
-import { getColor } from "@/components/UserAvatar";
+import { SIZES, getColor } from "@/components/UserAvatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 
-const GroupAvatar = ({ name }: { name: string }) => (
-  <span
-    className={cn(
-      "flex h-10 w-10 shrink-0 items-center justify-center rounded-full",
-      getColor(name),
+interface GroupAvatarProps {
+  group: { name: string; avatar?: string };
+  size?: keyof typeof SIZES;
+}
+
+const GroupAvatar = ({ group, size = "md" }: GroupAvatarProps) => (
+  // A new key when the photo changes: Radix keeps the old load state
+  <Avatar key={group.avatar ?? "none"} className={SIZES[size]}>
+    {group.avatar && (
+      <AvatarImage src={group.avatar} alt="" className="object-cover" />
     )}
-    aria-hidden
-  >
-    <Users className="h-5 w-5" />
-  </span>
+    <AvatarFallback className={getColor(group.name)} aria-hidden>
+      <Users className={cn(size === "md" ? "h-5 w-5" : "h-2/5 w-2/5")} />
+    </AvatarFallback>
+  </Avatar>
 );
 
 export default GroupAvatar;

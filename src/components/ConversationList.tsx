@@ -459,7 +459,7 @@ const ConversationList = ({
           <Entry
             key={id}
             name={name}
-            avatar={<GroupAvatar name={name} />}
+            avatar={<GroupAvatar group={group} />}
             time={lastActivity(group)}
             isActive={id === activeGroupId}
             unreadCount={unreadCount}

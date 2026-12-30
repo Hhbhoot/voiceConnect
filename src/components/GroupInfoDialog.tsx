@@ -2,12 +2,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   LogOut,
   MoreVertical,
+  Pencil,
   ShieldCheck,
   ShieldOff,
   UserMinus,
   UserPlus,
 } from "lucide-react";
 import AddMembersForm from "@/components/AddMembersForm";
+import EditGroupForm from "@/components/EditGroupForm";
+import GroupAvatar from "@/components/GroupAvatar";
 import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,11 +53,13 @@ const GroupInfoDialog = ({
   onCloseAutoFocus,
 }: GroupInfoDialogProps) => {
   const { toast } = useToast();
-  const { put, reload } = useGroups();
+  const { update, reload } = useGroups();
   const ownId = useCurrentUser()?.id;
   const { members } = group;
   const isAdmin = members.some((m) => m.id === ownId && m.isAdmin);
   const [isAdding, setIsAdding] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [isSavingPhoto, setIsSavingPhoto] = useState(false); // Goes on after "Back"
   const [isSaving, setIsSaving] = useState(false);
   // Everything happens in this window: with a menu or a question on top of it,
   // the page can stay locked when both go at once
@@ -68,6 +73,7 @@ const GroupInfoDialog = ({
   useEffect(() => {
     if (isOpen && isAdmin) return;
     setIsAdding(false);
+    setIsEditing(false);
     setManagedId(null);
     setLeaving((prev) => (isOpen && prev?.id === ownId ? prev : null));
   }, [isOpen, isAdmin]);
@@ -76,7 +82,8 @@ const GroupInfoDialog = ({
   // the same place, such as the answer to a question, or close the window
   const view = leaving
     ? `leaving ${leaving.id}`
-    : (managed?.id ?? (isAdding ? "adding" : "members"));
+    : (managed?.id ??
+      (isAdding ? "adding" : isEditing ? "editing" : "members"));
   const changedAtRef = useRef(0);
   useLayoutEffect(() => {
     changedAtRef.current = performance.now();
@@ -118,7 +125,7 @@ const GroupInfoDialog = ({
 
   const setAdmin = ({ id, username }: GroupMember, isAdmin: boolean) =>
     run(`${username} was not changed`, async () => {
-      put(await groupService.setAdmin(group.id, id, isAdmin));
+      update(await groupService.setAdmin(group.id, id, isAdmin));
       // The user may have gone on to someone else
       setManagedId((prev) => (prev === id ? null : prev));
     });
@@ -158,7 +165,9 @@ const GroupInfoDialog = ({
       ? managed.username
       : isAdding
         ? "Add people"
-        : group.name;
+        : isEditing
+          ? "Edit group"
+          : group.name;
   const count = `${members.length} ${members.length === 1 ? "person" : "people"}`;
   const description = leaving
     ? isOwnLeaving
@@ -168,7 +177,9 @@ const GroupInfoDialog = ({
       ? `${managed.isAdmin ? "Admin" : "Member"} of ${group.name}`
       : isAdding
         ? "They see the messages from now on, not the earlier ones."
-        : `${count} · Created ${createdBy ? `by ${createdBy}, ` : ""}${formatDay(group.createdAt)}`;
+        : isEditing
+          ? "Everyone in the group sees its name and photo."
+          : `${count} · Created ${createdBy ? `by ${createdBy}, ` : ""}${formatDay(group.createdAt)}`;
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
@@ -178,14 +189,19 @@ const GroupInfoDialog = ({
         onInteractOutside={ignoreDoubleClick}
         onCloseAutoFocus={onCloseAutoFocus}
       >
-        <DialogHeader className="min-w-0">
-          <DialogTitle className="break-words pr-6 leading-snug">
-            {title}
-          </DialogTitle>
-          <DialogDescription className="break-words">
-            {description}
-          </DialogDescription>
-        </DialogHeader>
+        <div className="flex min-w-0 items-center gap-4">
+          {view === "members" && <GroupAvatar group={group} size="lg" />}
+          <DialogHeader
+            className={cn("min-w-0 flex-1", view === "members" && "text-left")}
+          >
+            <DialogTitle className="break-words pr-6 leading-snug">
+              {title}
+            </DialogTitle>
+            <DialogDescription className="break-words">
+              {description}
+            </DialogDescription>
+          </DialogHeader>
+        </div>
         {leaving ? (
           <DialogFooter className="gap-2 sm:space-x-0">
             <Button
@@ -230,17 +246,30 @@ const GroupInfoDialog = ({
           </div>
         ) : isAdding ? (
           <AddMembersForm group={group} onDone={() => setIsAdding(false)} />
+        ) : isEditing ? (
+          <EditGroupForm
+            group={group}
+            isSavingPhoto={isSavingPhoto}
+            onSavingPhoto={setIsSavingPhoto}
+            onDone={() => setIsEditing(false)}
+          />
         ) : (
           <>
             {isAdmin && (
-              <Button
-                variant="outline"
-                disabled={isFull}
-                onClick={() => setIsAdding(true)}
-              >
-                <UserPlus />
-                {isFull ? `Full, ${MAX_GROUP_MEMBERS} people` : "Add people"}
-              </Button>
+              <div className="grid gap-2 min-[360px]:grid-cols-2">
+                <Button variant="outline" onClick={() => setIsEditing(true)}>
+                  <Pencil />
+                  Edit group
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={isFull}
+                  onClick={() => setIsAdding(true)}
+                >
+                  <UserPlus />
+                  {isFull ? `Full, ${MAX_GROUP_MEMBERS} people` : "Add people"}
+                </Button>
+              </div>
             )}
             <ul
               className="max-h-[min(24rem,45dvh)] overflow-y-auto"

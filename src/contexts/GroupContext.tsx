@@ -23,7 +23,8 @@ interface GroupContextType {
   isLoaded: boolean;
   hasFailed: boolean; // The newest request did
   reload: () => Promise<Group[] | null>; // Null if it failed
-  put: (group: Group) => void; // One the user just created or changed
+  put: (group: Group) => void; // One the user just created
+  update: (group: Group) => void; // One the user just changed
   drop: (groupId: string) => void; // One the user just left
   unreadCount: number; // In all groups
 }
@@ -255,11 +256,28 @@ export const GroupProvider: React.FC<{ children: React.ReactNode }> = ({
     setGroups((prev) => [group, ...prev.filter((g) => g.id !== group.id)]);
   };
 
+  // The answer may be late: the user may have been removed, or someone else may
+  // have changed the group since
+  const update = (group: Group) => {
+    changesRef.current += 1;
+    setGroups((prev) => prev.map((g) => (g.id === group.id ? group : g)));
+    reload();
+  };
+
   const unreadCount = groups.reduce((sum, g) => sum + g.unreadCount, 0);
 
   return (
     <GroupContext.Provider
-      value={{ groups, isLoaded, hasFailed, reload, put, drop, unreadCount }}
+      value={{
+        groups,
+        isLoaded,
+        hasFailed,
+        reload,
+        put,
+        update,
+        drop,
+        unreadCount,
+      }}
     >
       {children}
     </GroupContext.Provider>
