@@ -2,6 +2,7 @@ import express from "express";
 import { createServer } from "http";
 import cors from "cors";
 import dotenv from "dotenv";
+import mongoose from "mongoose";
 import path from "path";
 import morgan from "morgan";
 import { fileURLToPath } from "url";
@@ -95,6 +96,16 @@ const PORT = process.env.PORT || 3001;
 // Nobody may connect before the contacts are there: their messages would be
 // refused
 await connectDatabase();
+// The indexes also prevent duplicates, such as a message that is sent twice
+await Promise.all(
+  Object.values(mongoose.models).map((model) =>
+    model
+      .init()
+      .catch((error) =>
+        console.error(`❌ Indexes of ${model.modelName}:`, error),
+      ),
+  ),
+);
 try {
   await addExistingContacts();
 } catch (error) {
