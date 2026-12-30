@@ -65,3 +65,9 @@ export const getInitials = (name: string) =>
     .slice(0, 2)
     .map((word) => [...word][0].toUpperCase())
     .join("") || "?";
+
+// "anna", "anna and bob", "anna, bob and carol"
+export const joinNames = (names: string[]) =>
+  names.length < 2
+    ? names.join("")
+    : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;

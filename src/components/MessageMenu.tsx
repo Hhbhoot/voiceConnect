@@ -1,5 +1,12 @@
 import { useRef, useState } from "react";
-import { MoreHorizontal, Pencil, Plus, Reply, Trash2 } from "lucide-react";
+import {
+  Info,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Reply,
+  Trash2,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -21,6 +28,7 @@ interface MessageMenuProps {
   onReact: (emoji: string | null) => void;
   onMoreReactions: () => void;
   onReply: () => void;
+  onInfo?: () => void; // Only in groups
   onEdit: () => void;
   onDelete: () => void;
 }
@@ -33,6 +41,7 @@ const MessageMenu = ({
   onReact,
   onMoreReactions,
   onReply,
+  onInfo,
   onEdit,
   onDelete,
 }: MessageMenuProps) => {
@@ -107,6 +116,12 @@ const MessageMenu = ({
           <DropdownMenuItem onSelect={choose(onEdit)}>
             <Pencil className="mr-2 h-4 w-4" />
             Edit
+          </DropdownMenuItem>
+        )}
+        {onInfo && !message.isDeleted && (
+          <DropdownMenuItem onSelect={choose(onInfo)}>
+            <Info className="mr-2 h-4 w-4" />
+            Info
           </DropdownMenuItem>
         )}
         <DropdownMenuItem onSelect={choose(onDelete)}>

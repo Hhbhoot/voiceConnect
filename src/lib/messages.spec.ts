@@ -12,6 +12,7 @@ import {
   withUnsent,
   type Message,
 } from "./messages";
+import { sumUpReactions, withoutPerson } from "./messages";
 
 const message = (n: number, extra: Partial<Message> = {}): Message => ({
   id: `m${n}`,
@@ -219,4 +220,65 @@ describe("reactions", () => {
     const deleted = message(1, { isDeleted: true, content: "" });
     expect(reactionsOf(applyChange(current, deleted))).toBeUndefined();
   });
+});
+
+describe("sumUpReactions", () => {
+  const reaction = (userId: string, emoji: string | null, at: number) => ({
+    userId,
+    emoji,
+    at,
+  });
+  const reactions = [
+    reaction("me", "👍", 1),
+    reaction("c", "🎉", 5),
+    reaction("b", "👍", 3),
+    reaction("d", "👍", 4),
+    reaction("e", null, 2),
+  ];
+
+  it("counts everyone by emoji, in the order they came", () => {
+    expect(sumUpReactions(reactions, "me")).toEqual([
+      { emoji: "👍", others: ["b", "d"], isOwn: true },
+      { emoji: "🎉", others: ["c"], isOwn: false },
+    ]);
+  });
+
+  it("shows the user's own that is being saved", () => {
+    const own = (saving: string | null) =>
+      sumUpReactions(reactions, "me", saving)
+        .filter((sum) => sum.isOwn)
+        .map((sum) => sum.emoji);
+    expect(own("🔥")).toEqual(["🔥"]);
+    expect(own(null)).toEqual([]);
+    expect(sumUpReactions(undefined, "me", "🔥")).toHaveLength(1);
+  });
+});
+
+it("removes everything of a deleted account", () => {
+  const base = {
+    senderName: "",
+    recipientId: "g",
+    content: "x",
+    timestamp: "2026-01-01T10:00:00Z",
+    type: "text" as const,
+  };
+  const left = withoutPerson(
+    [
+      { ...base, id: "1", senderId: "gone" },
+      {
+        ...base,
+        id: "2",
+        senderId: "b",
+        replyTo: { id: "1", senderId: "gone", content: "x" },
+        reactions: [
+          { userId: "gone", emoji: "👍", at: 1 },
+          { userId: "c", emoji: "👍", at: 2 },
+        ],
+      },
+    ],
+    "gone",
+  );
+  expect(left).toHaveLength(1);
+  expect(left[0].replyTo).toBeUndefined();
+  expect(left[0].reactions).toEqual([{ userId: "c", emoji: "👍", at: 2 }]);
 });

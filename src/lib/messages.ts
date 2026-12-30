@@ -24,6 +24,7 @@ export interface ReceiptEvent {
 export interface Quote {
   id: string;
   senderId?: string;
+  senderName?: string; // Only in groups
   type?: Message["type"];
   content?: string;
   isDeleted?: boolean; // Or this user cannot see it: there is only the id
@@ -112,6 +113,16 @@ export const fromGroup = (
   message: Omit<Message, "recipientId"> & { groupId: string },
 ): Message => ({ ...message, recipientId: message.groupId });
 
+// Someone deleted their account, and with it everything they wrote
+export const withoutPerson = (messages: Message[], userId: string) =>
+  messages
+    .filter((m) => m.senderId !== userId)
+    .map((m) => ({
+      ...m,
+      replyTo: m.replyTo?.senderId === userId ? undefined : m.replyTo,
+      reactions: m.reactions?.filter((r) => r.userId !== userId),
+    }));
+
 const isSame = (a: Message, b: Message) =>
   a.id === b.id ||
   (!!a.clientId && a.clientId === b.clientId && a.senderId === b.senderId);
@@ -128,6 +139,40 @@ const mergeReactions = (
     }
   }
   return [...latest.values()];
+};
+
+// One emoji below a message
+export interface ReactionSum {
+  emoji: string;
+  others: string[]; // User ids
+  isOwn: boolean;
+}
+
+// The reactions to show, the user's own last. `saving` is the user's new one,
+// null if it was taken back.
+export const sumUpReactions = (
+  reactions: Reaction[] = [],
+  ownId?: string,
+  saving?: string | null,
+): ReactionSum[] => {
+  const own =
+    saving === undefined
+      ? reactions.find((r) => r.userId === ownId)?.emoji
+      : saving;
+  const sums = new Map<string, ReactionSum>();
+  const others = reactions
+    .filter((r) => r.userId !== ownId)
+    .sort((a, b) => a.at - b.at);
+  for (const { userId, emoji } of others) {
+    if (!emoji) continue;
+    const sum = sums.get(emoji) ?? { emoji, others: [], isOwn: false };
+    sums.set(emoji, { ...sum, others: [...sum.others, userId] });
+  }
+  if (own) {
+    const sum = sums.get(own) ?? { emoji: own, others: [] };
+    sums.set(own, { ...sum, isOwn: true });
+  }
+  return [...sums.values()];
 };
 
 export const applyReaction = (
@@ -172,9 +217,16 @@ export const mergeMessages = (
   );
 };
 
-export const toQuote = ({ id, senderId, type, content }: Message): Quote => ({
+export const toQuote = ({
   id,
   senderId,
+  senderName,
+  type,
+  content,
+}: Message): Quote => ({
+  id,
+  senderId,
+  senderName,
   type,
   content: [...content].slice(0, 200).join(""), // As the server does
 });

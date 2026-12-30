@@ -1,41 +1,35 @@
+import { joinNames } from "@/lib/format";
+import type { ReactionSum } from "@/lib/messages";
 import { cn } from "@/lib/utils";
 
 interface MessageReactionsProps {
-  own?: string | null;
-  theirs?: string | null;
-  partnerName: string;
-  disabled: boolean;
+  reactions: ReactionSum[];
+  nameOf: (userId: string) => string; // Not for the user
+  disabled?: boolean;
   onReact: (emoji: string | null) => void;
 }
 
 // Below a message. Pressing one adds the same reaction or takes it back.
 const MessageReactions = ({
-  own,
-  theirs,
-  partnerName,
-  disabled,
+  reactions,
+  nameOf,
+  disabled = false,
   onReact,
 }: MessageReactionsProps) => {
-  const emojis = [...new Set([theirs, own])].filter((e): e is string => !!e);
-  if (emojis.length === 0) return null;
+  if (reactions.length === 0) return null;
 
   return (
-    <div className="relative z-10 -mt-1.5 flex gap-1 px-2">
-      {emojis.map((emoji) => {
-        const isOwn = emoji === own;
-        const isBoth = isOwn && emoji === theirs;
-        const names = isBoth
-          ? `${partnerName} and you`
-          : isOwn
-            ? "you"
-            : partnerName;
+    <div className="relative z-10 -mt-1.5 flex flex-wrap gap-1 px-2">
+      {reactions.map(({ emoji, others, isOwn }) => {
+        const names = [...others.map(nameOf), ...(isOwn ? ["you"] : [])];
+        const label = `${emoji} from ${joinNames(names)}`;
         return (
           <button
             key={emoji}
             type="button"
             aria-pressed={isOwn}
-            aria-label={`${emoji} from ${names}`}
-            title={`${emoji} from ${names}`}
+            aria-label={label}
+            title={label}
             disabled={disabled}
             onClick={() => onReact(isOwn ? null : emoji)}
             className={cn(
@@ -45,7 +39,9 @@ const MessageReactions = ({
             )}
           >
             {emoji}
-            {isBoth && <span className="text-xs font-medium">2</span>}
+            {names.length > 1 && (
+              <span className="text-xs font-medium">{names.length}</span>
+            )}
           </button>
         );
       })}

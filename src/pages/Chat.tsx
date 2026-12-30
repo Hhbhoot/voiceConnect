@@ -21,9 +21,9 @@ import { API_CONFIG } from "@/config/env";
 import { useBlocks } from "@/contexts/BlockContext";
 import { useContacts } from "@/contexts/ContactContext";
 import { useSocket } from "@/contexts/SocketContext";
+import { useMessageActions } from "@/hooks/use-message-actions";
 import { useOutbox } from "@/hooks/use-outbox";
 import { getDraft, setDraft } from "@/lib/drafts";
-import type { OutboxMessage } from "@/lib/outbox";
 import {
   PAGE_SIZE,
   applyChange,
@@ -36,7 +36,6 @@ import {
   toQuote,
   withUnsent,
   type Message,
-  type Quote,
   type ReactionEvent,
   type ReceiptEvent,
 } from "@/lib/messages";
@@ -52,11 +51,6 @@ import { outbox } from "@/services/outbox";
 const REFRESH_PAGE_SIZE = 100; // The most the server sends at once
 
 const fromServer = (msg: any) => withReceipts(fromHistory(msg), msg.id);
-
-interface Target {
-  action: "reply" | "edit";
-  message: Message; // As it was then. It may not be loaded any more.
-}
 
 // While a chat is opened from a link
 const NoPartner = () => (
@@ -97,29 +91,14 @@ const Chat = () => {
     [savedMessages, unsentMessages, chatUser?.id],
   );
   const [newMessage, setNewMessage] = useState("");
-  // The message being answered or edited
-  const [target, setTarget] = useState<Target | null>(null);
-  const targetMessage =
-    savedMessages.find((m) => m.id === target?.message.id) ?? target?.message;
-  const isEditing = target?.action === "edit";
-  // What the user was writing before editing started
-  const draftRef = useRef<{ text: string; reply: Target | null }>({
-    text: "",
-    reply: null,
-  });
   const shownUserIdRef = useRef<string>();
   const [deleting, setDeleting] = useState<Message | null>(null);
-  const [highlightedId, setHighlightedId] = useState<string>();
   const [isTyping, setIsTyping] = useState(false);
   const [partnerTyping, setPartnerTyping] = useState(false);
   const [isOnline, setIsOnline] = useState(chatUser?.isOnline ?? false);
   // A new name or photo of the other person, while this chat is open
   const [partnerProfile, setPartnerProfile] = useState<Partial<User>>({});
   const [reactingTo, setReactingTo] = useState<Message | null>(null);
-  // The user\'s own reactions the server has not confirmed yet, by message
-  const [savingReactions, setSavingReactions] = useState<
-    Record<string, string | null>
-  >({});
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
   const [hasOlder, setHasOlder] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
@@ -127,6 +106,18 @@ const Chat = () => {
   // A new list for every chat that is opened, at its newest message
   const [listKey, setListKey] = useState(0);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const actions = useMessageActions({
+    chatId: chatUser?.id,
+    ownId: currentUser?.id,
+    messages: savedMessages,
+    canWrite,
+    text: newMessage,
+    setText: setNewMessage,
+    inputRef,
+    service: messageService,
+    onChanged: (message) => handleChanged(message),
+  });
+  const { isEditing } = actions;
   const unblockButtonRef = useRef<HTMLButtonElement>(null);
   const barButtonRef = useRef<HTMLButtonElement>(null); // While not contacts
   const { open: openPersonDialog, dialogs: personDialogs } = usePersonDialogs({
@@ -162,7 +153,7 @@ const Chat = () => {
     // Start empty when switching to another person, who has their own draft
     shownUserIdRef.current = chatUser.id;
     setNewMessage(getDraft(chatUser.id));
-    setTarget(null);
+    actions.reset();
     setDeleting(null);
     setMessages([]);
     setHasOlder(false);
@@ -498,18 +489,12 @@ const Chat = () => {
 
   const handleChanged = (message: Message) => {
     setMessages((prev) => applyChange(prev, withReceipts(message, message.id)));
-    setTarget((prev) =>
-      prev?.message.id === message.id ? { ...prev, message } : prev,
-    );
+    actions.noteChanged(message);
   };
 
   const removeMessage = (messageId: string) => {
     setMessages((prev) => prev.filter((m) => m.id !== messageId));
-    setTarget((prev) =>
-      prev?.message.id === messageId
-        ? { ...prev, message: { ...prev.message, isDeleted: true } }
-        : prev,
-    );
+    actions.noteRemoved(messageId);
   };
 
   const handleRemoved = ({ messageId }: { messageId: string }) =>
@@ -517,97 +502,6 @@ const Chat = () => {
 
   const handleReaction = (event: ReactionEvent) =>
     setMessages((prev) => applyReaction(prev, event));
-
-  // Shown right away, and corrected if the server refuses it
-  const react = async (message: Message, emoji: string | null) => {
-    if (message.id in savingReactions) return;
-    setSavingReactions((prev) => ({ ...prev, [message.id]: emoji }));
-    try {
-      handleChanged(await messageService.react(message.id, emoji));
-    } catch (error) {
-      toast({
-        title: "Reaction not saved",
-        description: (error as Error).message,
-        variant: "destructive",
-      });
-    } finally {
-      setSavingReactions(({ [message.id]: _, ...others }) => others);
-    }
-  };
-
-  // Those to show, the user's own last
-  const reactionsOf = ({ id, reactions = [] }: Message) => {
-    const ownId = currentUser?.id;
-    const own =
-      id in savingReactions
-        ? savingReactions[id]
-        : reactions.find((r) => r.userId === ownId)?.emoji;
-    const theirs = reactions.find((r) => r.userId !== ownId)?.emoji;
-    return { own, theirs };
-  };
-
-  // Back to writing a new message
-  const leaveTarget = () => {
-    if (isEditing) setNewMessage(draftRef.current.text);
-    setTarget(isEditing ? draftRef.current.reply : null);
-  };
-
-  const startReply = (message: Message) => {
-    leaveTarget();
-    setTarget({ action: "reply", message });
-    inputRef.current?.focus();
-  };
-
-  const startEdit = (message: Message, content = message.content) => {
-    if (!isEditing) {
-      Object.assign(draftRef.current, { text: newMessage, reply: target });
-    }
-    setTarget({ action: "edit", message });
-    setNewMessage(content);
-    inputRef.current?.focus();
-  };
-
-  // It was deleted in the meantime, or writing is no longer possible
-  const isTargetGone =
-    targetMessage?.isDeleted || (target !== null && !canWrite);
-  useEffect(() => {
-    if (isTargetGone) leaveTarget();
-  }, [isTargetGone, target]);
-
-  // As it is once an edit was saved or refused
-  const latestRef = useRef({ isEditing, startEdit });
-  latestRef.current = { isEditing, startEdit };
-
-  // The user can go on writing meanwhile
-  const saveEdit = async (message: Message, content: string) => {
-    leaveTarget();
-    try {
-      handleChanged(await messageService.edit(message.id, content));
-    } catch (error) {
-      toast({
-        title: "Message could not be changed",
-        description: (error as Error).message,
-        variant: "destructive",
-      });
-      // Nothing written is lost: what is in the box now becomes the draft
-      const { isEditing, startEdit } = latestRef.current;
-      const isSameChat =
-        chatUserIdRef.current === message.recipientId && !isEditing;
-      if (isSameChat) startEdit(message, content);
-    }
-  };
-
-  const goToMessage = (messageId: string) => {
-    const row = document.getElementById(`message-${messageId}`);
-    row?.scrollIntoView({ block: "center" });
-    row?.focus({ preventScroll: true });
-    setHighlightedId(messageId);
-  };
-  useEffect(() => {
-    if (!highlightedId) return;
-    const timeout = setTimeout(() => setHighlightedId(undefined), 1500);
-    return () => clearTimeout(timeout);
-  }, [highlightedId]);
 
   const handleDelivered = (receipt: ReceiptEvent) =>
     setMessages((prev) => applyReceipt(prev, receipt, "delivered"));
@@ -663,20 +557,16 @@ const Chat = () => {
         avatar: partner.avatar,
       },
       timestamp: new Date().toISOString(),
-      replyTo:
-        target?.action === "reply" && targetMessage
-          ? toQuote(targetMessage)
-          : undefined,
+      replyTo: actions.takeReply(),
       ...message,
     });
-    if (target?.action === "reply") setTarget(null);
   };
 
   const sendMessage = () => {
     const content = newMessage.trim();
     if (!content) return;
     if (isEditing) {
-      saveEdit(targetMessage!, content);
+      actions.saveEdit(content);
       return;
     }
 
@@ -775,15 +665,6 @@ const Chat = () => {
           run: contacts.add,
         };
 
-  // Replies that are not sent yet do not hear of changes to the original
-  const currentQuote = (quote: Quote): Quote => {
-    const original = savedMessages.find((m) => m.id === quote.id);
-    if (!original) return quote;
-    return original.isDeleted
-      ? { id: quote.id, isDeleted: true }
-      : toQuote(original);
-  };
-
   const nameOf = (userId?: string) =>
     userId === currentUser?.id ? "You" : partner.username;
 
@@ -791,7 +672,7 @@ const Chat = () => {
 
   const renderMessage = (message: Message, index: number) => {
     const own = isOwn(message);
-    const reactions = reactionsOf(message);
+    const reactions = actions.reactionsOf(message);
     const { replyTo } = message;
     return (
       <MessageRow
@@ -800,25 +681,25 @@ const Chat = () => {
         previous={messages[index - 1]}
         next={messages[index + 1]}
         isOwn={own}
-        isHighlighted={message.id === highlightedId}
+        isHighlighted={message.id === actions.highlightedId}
         onButtonGone={() => inputRef.current?.focus()}
         menu={
           <MessageMenu
             message={message}
             isOwn={own}
             canWrite={canWrite}
-            ownReaction={reactions.own}
-            onReact={(emoji) => react(message, emoji)}
+            ownReaction={reactions.find((r) => r.isOwn)?.emoji}
+            onReact={(emoji) => actions.react(message, emoji)}
             onMoreReactions={() => setReactingTo(message)}
-            onReply={() => startReply(message)}
-            onEdit={() => startEdit(message)}
+            onReply={() => actions.startReply(message)}
+            onEdit={() => actions.startEdit(message)}
             onDelete={() => setDeleting(message)}
           />
         }
         quote={
           replyTo && (
             <MessageQuote
-              quote={currentQuote(replyTo)}
+              quote={actions.currentQuote(replyTo)}
               title={
                 <>
                   <span className="sr-only">Reply to </span>
@@ -828,7 +709,7 @@ const Chat = () => {
               isInBubble={own}
               onClick={
                 savedMessages.some((m) => m.id === replyTo.id)
-                  ? () => goToMessage(replyTo.id)
+                  ? () => actions.goToMessage(replyTo.id)
                   : undefined
               }
             />
@@ -836,10 +717,10 @@ const Chat = () => {
         }
         reactions={
           <MessageReactions
-            {...reactions}
-            partnerName={partner.username}
+            reactions={reactions}
+            nameOf={nameOf}
             disabled={!canWrite}
-            onReact={(emoji) => react(message, emoji)}
+            onReact={(emoji) => actions.react(message, emoji)}
           />
         }
       />
@@ -964,13 +845,12 @@ const Chat = () => {
           onSend={sendNew}
           isEditing={isEditing}
           target={
-            target &&
-            targetMessage && {
-              quote: toQuote(targetMessage),
+            actions.target && {
+              quote: toQuote(actions.target),
               title: isEditing
                 ? "Edit message"
-                : `Reply to ${isOwn(targetMessage) ? "yourself" : partner.username}`,
-              onCancel: leaveTarget,
+                : `Reply to ${isOwn(actions.target) ? "yourself" : partner.username}`,
+              onCancel: actions.leaveTarget,
             }
           }
         />
@@ -981,6 +861,7 @@ const Chat = () => {
         message={deleting}
         isOwn={!!deleting && isOwn(deleting)}
         partnerName={partner.username}
+        service={messageService}
         onClose={() => setDeleting(null)}
         onDeletedForEveryone={handleChanged}
         onDeletedForMe={removeMessage}
@@ -989,7 +870,7 @@ const Chat = () => {
       <ReactionPicker
         isOpen={!!reactingTo}
         onClose={() => setReactingTo(null)}
-        onSelect={(emoji) => reactingTo && react(reactingTo, emoji)}
+        onSelect={(emoji) => reactingTo && actions.react(reactingTo, emoji)}
         onCloseAutoFocus={focusInput}
       />
     </>
