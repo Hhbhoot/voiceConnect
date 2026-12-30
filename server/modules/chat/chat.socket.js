@@ -5,47 +5,13 @@ import Contact from "../contact/contact.model.js";
 import { notifyDevices } from "../push/push.service.js";
 import { recordDelivered, recordRead } from "./receipts.service.js";
 import { emitMessage, toMessageEvent } from "./message.events.js";
+import { toAttachment } from "./attachment.js";
 import { toGif } from "./gif.js";
+import { countUnread } from "./unread.service.js";
 import { shorten } from "../shared/text.js";
 import { chatRoomId, isValidId } from "../shared/validate.js";
 
 const DAY = 24 * 60 * 60;
-
-// For the number on the app's icon. A notification is sent without it if
-// counting fails.
-const countUnread = async (userId) => {
-  try {
-    return await Message.getUnreadCount(userId, await Block.blockedBy(userId));
-  } catch (error) {
-    console.error("Error counting unread messages:", error);
-  }
-};
-
-// Attachment details by message type. The URL comes from the upload API.
-const toAttachment = (message) => {
-  if (message.type === "gif") return toGif(message);
-  if (message.type === "image" && message.imageUrl) {
-    return {
-      url: message.imageUrl,
-      caption: message.caption,
-      filename: String(message.imageUrl).split("/").pop(),
-      mimeType: "image/jpeg", // Default, could be determined from URL
-      originalName: "shared_image.jpg",
-      publicId: message.publicId,
-    };
-  }
-  if (message.type === "voice" && message.audioUrl) {
-    return {
-      url: message.audioUrl,
-      duration: message.duration,
-      filename: String(message.audioUrl).split("/").pop(),
-      mimeType: "audio/webm", // Default, could be determined from URL
-      originalName: "voice_message.webm",
-      publicId: message.publicId,
-    };
-  }
-  return undefined;
-};
 
 const getClientId = ({ clientId }) =>
   typeof clientId === "string" ? clientId : undefined;

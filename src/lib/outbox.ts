@@ -7,6 +7,7 @@ import type { Message } from "./messages";
 
 export interface OutboxMessage extends Message {
   clientId: string;
+  // For a group, its name is the username
   recipient: { id: string; username: string; avatar: string };
   delivery: "sending" | "failed";
   order: number;

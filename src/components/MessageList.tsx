@@ -1,0 +1,194 @@
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { ArrowDown, MessageSquare } from "lucide-react";
+import EmptyState from "@/components/EmptyState";
+import { Button } from "@/components/ui/button";
+import type { Message } from "@/lib/messages";
+
+export interface MessageListHandle {
+  // Call it before adding older messages above
+  keepPosition: () => void;
+}
+
+interface MessageListProps {
+  messages: Message[]; // Those not sent yet come last
+  lastSaved?: Message; // The newest one the server has
+  ownId?: string;
+  isLoading: boolean;
+  onRetry?: () => void; // Given if they could not be loaded
+  hasOlder: boolean;
+  isLoadingOlder: boolean;
+  onLoadOlder: () => void;
+  emptyText?: string;
+  renderMessage: (message: Message, index: number) => React.ReactNode;
+}
+
+// The messages of a chat. Stays at the newest one, unless the user is reading
+// older ones.
+const MessageList = forwardRef<MessageListHandle, MessageListProps>(
+  (
+    {
+      messages,
+      lastSaved,
+      ownId,
+      isLoading,
+      onRetry,
+      hasOlder,
+      isLoadingOlder,
+      onLoadOlder,
+      emptyText,
+      renderMessage,
+    },
+    ref,
+  ) => {
+    const [hasUnseen, setHasUnseen] = useState(false);
+    const viewportRef = useRef<HTMLDivElement>(null);
+    const contentRef = useRef<HTMLDivElement>(null);
+    const isNearBottomRef = useRef(true);
+    const lastShownRef = useRef<{ id?: string; saved?: Message }>({});
+    const keepDistanceFromBottomRef = useRef<number | null>(null);
+
+    useImperativeHandle(ref, () => ({
+      keepPosition: () => {
+        const viewport = viewportRef.current;
+        if (!viewport) return;
+        keepDistanceFromBottomRef.current =
+          viewport.scrollHeight - viewport.scrollTop;
+      },
+    }));
+
+    const scrollToBottom = () => {
+      const viewport = viewportRef.current;
+      if (viewport) viewport.scrollTop = viewport.scrollHeight;
+      isNearBottomRef.current = true;
+      setHasUnseen(false);
+    };
+
+    useLayoutEffect(() => {
+      if (isLoading) return;
+
+      // Older messages were added above: keep what the user is reading in place
+      const viewport = viewportRef.current;
+      const distance = keepDistanceFromBottomRef.current;
+      if (viewport && distance !== null) {
+        viewport.scrollTop = viewport.scrollHeight - distance;
+        keepDistanceFromBottomRef.current = null;
+        return;
+      }
+
+      // The newest saved message may be above some that are not sent yet
+      const last = messages[messages.length - 1];
+      const before = lastShownRef.current;
+      lastShownRef.current = { id: last?.id, saved: lastSaved };
+      const isNew = !!last && last.id !== before.id;
+      if (!isNew && lastSaved?.id === before.saved?.id) return;
+
+      // Do not pull the user away from older messages they are reading
+      if (isNearBottomRef.current || (isNew && last.delivery === "sending")) {
+        scrollToBottom();
+      } else if (
+        lastSaved &&
+        lastSaved.senderId !== ownId &&
+        lastSaved.id !== before.saved?.id &&
+        // Not if the last one was deleted
+        lastSaved.timestamp >= (before.saved?.timestamp ?? "")
+      ) {
+        setHasUnseen(true);
+      }
+    }, [messages, isLoading]);
+
+    // Stay at the bottom when a photo loads, a message is edited, or the box to
+    // write in grows
+    useEffect(() => {
+      const viewport = viewportRef.current;
+      if (!viewport || !contentRef.current) return;
+      const observer = new ResizeObserver(() => {
+        if (isNearBottomRef.current) viewport.scrollTop = viewport.scrollHeight;
+      });
+      observer.observe(viewport);
+      observer.observe(contentRef.current);
+      return () => observer.disconnect();
+    }, []);
+
+    const handleScroll = (event: React.UIEvent<HTMLElement>) => {
+      const viewport = event.currentTarget;
+      const distance =
+        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
+      isNearBottomRef.current = distance < 100;
+      if (isNearBottomRef.current) setHasUnseen(false);
+      if (viewport.scrollTop < 100 && hasOlder) onLoadOlder();
+    };
+
+    return (
+      <div className="relative min-h-0 flex-1 bg-canvas">
+        <div
+          ref={viewportRef}
+          onScroll={handleScroll}
+          className="h-full overflow-y-auto px-4 pb-4 [overflow-anchor:none]"
+        >
+          <div ref={contentRef}>
+            {isLoading && messages.length === 0 ? (
+              <p
+                role="status"
+                className="py-16 text-center text-sm text-muted-foreground"
+              >
+                Loading messages...
+              </p>
+            ) : messages.length === 0 && onRetry ? (
+              <EmptyState
+                icon={MessageSquare}
+                title="Messages could not be loaded"
+                description="Check your connection and try again."
+              >
+                <Button variant="outline" onClick={onRetry}>
+                  Try again
+                </Button>
+              </EmptyState>
+            ) : messages.length === 0 ? (
+              <EmptyState
+                icon={MessageSquare}
+                title="No messages yet"
+                description={emptyText}
+              />
+            ) : (
+              <>
+                {hasOlder && (
+                  <div className="flex justify-center pt-4">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={onLoadOlder}
+                      disabled={isLoadingOlder}
+                    >
+                      {isLoadingOlder ? "Loading..." : "Load older messages"}
+                    </Button>
+                  </div>
+                )}
+                <ul>{messages.map(renderMessage)}</ul>
+              </>
+            )}
+          </div>
+        </div>
+        {hasUnseen && (
+          <Button
+            size="sm"
+            onClick={scrollToBottom}
+            className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full shadow-lg"
+          >
+            <ArrowDown />
+            New messages
+          </Button>
+        )}
+      </div>
+    );
+  },
+);
+MessageList.displayName = "MessageList";
+
+export default MessageList;

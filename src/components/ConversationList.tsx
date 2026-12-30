@@ -5,10 +5,13 @@ import {
   Mic,
   RotateCw,
   SquarePen,
+  UsersRound,
 } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useNavigate } from "react-router-dom";
+import CreateGroupDialog from "@/components/CreateGroupDialog";
 import EmptyState from "@/components/EmptyState";
+import GroupAvatar from "@/components/GroupAvatar";
 import IconButton from "@/components/IconButton";
 import ListSkeleton from "@/components/ListSkeleton";
 import MessageTicks from "@/components/MessageTicks";
@@ -17,10 +20,12 @@ import SearchInput from "@/components/SearchInput";
 import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { useBlocks } from "@/contexts/BlockContext";
+import { useGroups } from "@/contexts/GroupContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { useLoadConversations } from "@/hooks/use-load-conversations";
 import { useOutbox } from "@/hooks/use-outbox";
 import { formatShort } from "@/lib/format";
+import { lastActivity } from "@/lib/groups";
 import {
   furthest,
   type Message,
@@ -32,18 +37,33 @@ import { withReceipts } from "@/lib/receipts";
 import { cn } from "@/lib/utils";
 import { authService } from "@/services/auth";
 import { chatState, type Conversation } from "@/services/chat";
+import type { Group } from "@/services/groups";
 import { outbox } from "@/services/outbox";
 
-const Preview = ({ conversation }: { conversation: Conversation }) => {
-  const { type, content, sender, status, delivery, isDeleted } =
-    conversation.lastMessage;
+// The latest message of a chat or group
+interface PreviewMessage {
+  type: string;
+  content: string;
+  status?: MessageStatus;
+  delivery?: Message["delivery"];
+  isDeleted?: boolean;
+}
+
+interface PreviewProps {
+  message: PreviewMessage;
+  isOwn: boolean;
+  author?: string; // Only in groups
+}
+
+const Preview = ({ message, isOwn, author }: PreviewProps) => {
+  const { type, content, status, delivery, isDeleted } = message;
   if (isDeleted)
     return <span className="truncate italic">Message deleted</span>;
-  const isOwn = sender === authService.getCurrentUser()?.id;
+  const name = isOwn ? "You" : author;
   return (
-    <span className="flex min-w-0 items-center gap-1">
+    <span className="flex min-w-0 flex-1 items-center gap-1">
       {isOwn && <MessageTicks status={status} delivery={delivery} />}
-      {isOwn && <span className="shrink-0">You:</span>}
+      {name && <span className="max-w-[45%] shrink-0 truncate">{name}:</span>}
       {type === "image" && <ImageIcon className="h-3.5 w-3.5 shrink-0" />}
       {type === "voice" && <Mic className="h-3.5 w-3.5 shrink-0" />}
       <span className="truncate">
@@ -67,9 +87,9 @@ const withUnsent = (
   conversations: Conversation[],
   unsent: OutboxMessage[],
 ): Conversation[] => {
-  if (unsent.length === 0) return conversations;
   const result = new Map(conversations.map((c) => [c._id, c]));
   for (const message of unsent) {
+    if (message.groupId) continue;
     const { recipient } = message;
     const current = result.get(recipient.id);
     if (
@@ -105,11 +125,103 @@ const withUnsent = (
   return [...result.values()].sort((a, b) => timeOf(b) - timeOf(a));
 };
 
-interface ConversationListProps {
-  activeUserId?: string;
+// The same for groups
+const withUnsentInGroups = (
+  groups: Group[],
+  unsent: OutboxMessage[],
+): Group[] =>
+  groups.map((group) => {
+    const waiting = unsent.filter((m) => m.groupId === group.id);
+    const failed = waiting.filter(
+      (m) =>
+        m.delivery === "failed" &&
+        new Date(m.timestamp) >= new Date(lastActivity(group)),
+    );
+    const sending = waiting.filter((m) => m.delivery === "sending");
+    const latest = failed.pop() ?? sending.pop();
+    return latest ? { ...group, lastMessage: latest } : group;
+  });
+
+interface EntryProps {
+  name: string;
+  avatar: React.ReactNode;
+  time: string;
+  isActive: boolean;
+  unreadCount: number;
+  note?: string;
+  onOpen: () => void;
+  children: React.ReactNode; // The latest message
 }
 
-const ConversationList = ({ activeUserId }: ConversationListProps) => {
+const Entry = ({
+  name,
+  avatar,
+  time,
+  isActive,
+  unreadCount,
+  note,
+  onOpen,
+  children,
+}: EntryProps) => {
+  const isUnread = unreadCount > 0;
+  return (
+    <li>
+      <button
+        type="button"
+        aria-current={isActive ? "true" : undefined}
+        onClick={onOpen}
+        className={cn(
+          "flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          isActive ? "bg-primary/10" : "hover:bg-accent",
+        )}
+      >
+        {avatar}
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline justify-between gap-2">
+            <span
+              className={cn(
+                "truncate",
+                isUnread ? "font-bold" : "font-semibold",
+              )}
+            >
+              {name}
+            </span>
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {formatShort(time)}
+            </span>
+          </span>
+          <span
+            className={cn(
+              "mt-0.5 flex items-center justify-between gap-2 text-sm",
+              isUnread ? "text-foreground" : "text-muted-foreground",
+            )}
+          >
+            {children}
+            {note && (
+              <span className="shrink-0 text-xs font-medium">{note}</span>
+            )}
+            {isUnread && (
+              <span className="min-w-5 shrink-0 rounded-full bg-primary px-1.5 text-center text-xs font-medium leading-5 text-primary-foreground">
+                {unreadCount > 99 ? "99+" : unreadCount}
+                <span className="sr-only"> unread</span>
+              </span>
+            )}
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+};
+
+interface ConversationListProps {
+  activeUserId?: string;
+  activeGroupId?: string;
+}
+
+const ConversationList = ({
+  activeUserId,
+  activeGroupId,
+}: ConversationListProps) => {
   const navigate = useNavigate();
   const { socket, isConnected } = useSocket();
   const { isBlocked } = useBlocks();
@@ -118,6 +230,18 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
+  const {
+    groups,
+    isLoaded: hasGroups,
+    hasFailed: haveGroupsFailed,
+    reload: reloadGroups,
+  } = useGroups();
+  const [isCreatingGroup, setIsCreatingGroup] = useState(false);
+  const newGroupRef = useRef<HTMLButtonElement>(null);
+  const retryGroups = async () => {
+    // The button that was pressed is gone then
+    if (await reloadGroups()) newGroupRef.current?.focus();
+  };
   const [searchQuery, setSearchQuery] = useState("");
   const unsent = useOutbox();
   const conversationsRef = useRef(conversations);
@@ -179,6 +303,7 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
 
     // There is no "message" event if the server already had it
     const handleSent = (message: Message) => {
+      if (message.groupId) return; // See GroupContext
       const last = conversationsRef.current.find(
         (c) => c._id === message.recipientId,
       )?.lastMessage;
@@ -293,16 +418,98 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
   }, [socket]);
 
   const query = searchQuery.trim().toLowerCase();
-  const matches = withUnsent(conversations, unsent).filter((c) =>
-    c.user.username.toLowerCase().includes(query),
+  const isMatch = (name: string) => name.toLowerCase().includes(query);
+  const ownId = authService.getCurrentUser()?.id;
+
+  const chats = withUnsent(conversations, unsent)
+    .filter((c) => isMatch(c.user.username))
+    .map((conversation) => {
+      const { _id, user, lastMessage, unreadCount } = conversation;
+      const blocked = isBlocked(_id);
+      return {
+        time: lastMessage.createdAt,
+        element: (
+          <Entry
+            key={_id}
+            name={user.username}
+            avatar={
+              <UserAvatar user={user} online={user.isOnline && !blocked} />
+            }
+            time={lastMessage.createdAt}
+            isActive={_id === activeUserId}
+            unreadCount={blocked ? 0 : unreadCount}
+            note={blocked ? "Blocked" : undefined}
+            onOpen={() => navigate("/chat", { state: chatState(user) })}
+          >
+            <Preview
+              message={lastMessage}
+              isOwn={lastMessage.sender === ownId}
+            />
+          </Entry>
+        ),
+      };
+    });
+  const groupChats = withUnsentInGroups(groups, unsent)
+    .filter((group) => isMatch(group.name))
+    .map((group) => {
+      const { id, name, lastMessage, unreadCount } = group;
+      const creator = group.members.find((m) => m.id === group.createdBy);
+      return {
+        time: lastActivity(group),
+        element: (
+          <Entry
+            key={id}
+            name={name}
+            avatar={<GroupAvatar name={name} />}
+            time={lastActivity(group)}
+            isActive={id === activeGroupId}
+            unreadCount={unreadCount}
+            onOpen={() => navigate(`/group?id=${id}`)}
+          >
+            {lastMessage ? (
+              <Preview
+                message={lastMessage}
+                isOwn={lastMessage.senderId === ownId}
+                author={lastMessage.senderName}
+              />
+            ) : (
+              <span className="truncate">
+                {group.createdBy === ownId
+                  ? "You created this group"
+                  : creator
+                    ? `${creator.username} added you`
+                    : "New group"}
+              </span>
+            )}
+          </Entry>
+        ),
+      };
+    });
+  const entries = [...chats, ...groupChats].sort(
+    (a, b) => new Date(b.time).getTime() - new Date(a.time).getTime(),
   );
+  // People do not wait for the groups
+  const isReady = status === "ready";
+  const isComplete = isReady && (hasGroups || haveGroupsFailed);
 
   return (
     <>
       <PageHeader title="Messages" className="border-b-0">
-        <IconButton label="New message" onClick={() => navigate("/dashboard")}>
-          <SquarePen />
-        </IconButton>
+        <div className="flex shrink-0">
+          <IconButton
+            ref={newGroupRef}
+            label="New group"
+            onClick={() => setIsCreatingGroup(true)}
+          >
+            <UsersRound />
+          </IconButton>
+          <IconButton
+            label="New message"
+            onClick={() => navigate("/dashboard")}
+          >
+            <SquarePen />
+          </IconButton>
+        </div>
       </PageHeader>
       <div className="px-4 pb-3 sm:px-6 lg:px-4">
         <SearchInput
@@ -312,7 +519,8 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
         />
       </div>
       <div className="flex-1 overflow-y-auto">
-        {status === "loading" && <ListSkeleton />}
+        {(status === "loading" ||
+          (isReady && !isComplete && entries.length === 0)) && <ListSkeleton />}
         {status === "error" && (
           <EmptyState
             icon={MessageSquare}
@@ -325,7 +533,15 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
             </Button>
           </EmptyState>
         )}
-        {status === "ready" && matches.length === 0 && (
+        {isReady && !hasGroups && haveGroupsFailed && (
+          <div className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground sm:mx-6 lg:mx-4">
+            Groups could not be loaded.
+            <Button variant="outline" size="sm" onClick={retryGroups}>
+              Try again
+            </Button>
+          </div>
+        )}
+        {isComplete && entries.length === 0 && (
           <EmptyState
             icon={MessageSquare}
             title={query ? "No matches" : "No messages yet"}
@@ -341,63 +557,14 @@ const ConversationList = ({ activeUserId }: ConversationListProps) => {
           </EmptyState>
         )}
         <ul className="space-y-0.5 px-2 pb-2">
-          {matches.map((conversation) => {
-            const { user, lastMessage, unreadCount } = conversation;
-            const isActive = conversation._id === activeUserId;
-            const blocked = isBlocked(conversation._id);
-            const isUnread = unreadCount > 0 && !blocked;
-            return (
-              <li key={conversation._id}>
-                <button
-                  type="button"
-                  aria-current={isActive ? "true" : undefined}
-                  onClick={() => navigate("/chat", { state: chatState(user) })}
-                  className={cn(
-                    "flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                    isActive ? "bg-primary/10" : "hover:bg-accent",
-                  )}
-                >
-                  <UserAvatar user={user} online={user.isOnline && !blocked} />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-baseline justify-between gap-2">
-                      <span
-                        className={cn(
-                          "truncate",
-                          isUnread ? "font-bold" : "font-semibold",
-                        )}
-                      >
-                        {user.username}
-                      </span>
-                      <span className="shrink-0 text-xs text-muted-foreground">
-                        {formatShort(lastMessage.createdAt)}
-                      </span>
-                    </span>
-                    <span
-                      className={cn(
-                        "mt-0.5 flex items-center justify-between gap-2 text-sm",
-                        isUnread ? "text-foreground" : "text-muted-foreground",
-                      )}
-                    >
-                      <Preview conversation={conversation} />
-                      {blocked && (
-                        <span className="shrink-0 text-xs font-medium">
-                          Blocked
-                        </span>
-                      )}
-                      {isUnread && (
-                        <span className="min-w-5 shrink-0 rounded-full bg-primary px-1.5 text-center text-xs font-medium leading-5 text-primary-foreground">
-                          {unreadCount > 99 ? "99+" : unreadCount}
-                          <span className="sr-only"> unread</span>
-                        </span>
-                      )}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
+          {isReady && entries.map(({ element }) => element)}
         </ul>
       </div>
+      <CreateGroupDialog
+        isOpen={isCreatingGroup}
+        onOpenChange={setIsCreatingGroup}
+        onFocusBack={() => newGroupRef.current?.focus()}
+      />
     </>
   );
 };

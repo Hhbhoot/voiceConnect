@@ -124,6 +124,24 @@ export class NotificationService {
     return null;
   }
 
+  // While the app is in the background, for a device without push notifications
+  async showGroupNotification(groupId: string, name: string, text: string) {
+    if (!this.canNotify()) return;
+    const options = {
+      body: this.truncateMessage(text, 80),
+      icon: "/app-icon-192.png",
+      badge: "/notification-badge.png",
+      tag: `group-${groupId}`, // The server uses the same tag
+      data: { type: "group", url: `/group?id=${groupId}` },
+    };
+    try {
+      const registration = await navigator.serviceWorker.ready;
+      await registration.showNotification(name, options);
+    } catch (error) {
+      console.error("Error showing group notification:", error);
+    }
+  }
+
   // Check if we should show chat notification based on current route
   private shouldShowChatNotification(chatId?: string): boolean {
     const currentPath = window.location.pathname;
@@ -299,7 +317,7 @@ export class NotificationService {
       navigator.serviceWorker.ready.then((registration) => {
         registration.getNotifications().then((notifications) => {
           notifications.forEach((notification) => {
-            if (notification.data?.type === "chat") {
+            if (["chat", "group"].includes(notification.data?.type)) {
               notification.close();
             }
           });

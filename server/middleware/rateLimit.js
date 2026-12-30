@@ -97,6 +97,15 @@ export const contactRequestLimiter = createLimiter({
   message: { error: "Too many requests. Please try again in an hour." },
 });
 
+// Adding many people to groups
+export const createGroupLimiter = createLimiter({
+  windowMs: 60 * MINUTE,
+  limit: 20,
+  skipFailedRequests: true,
+  keyGenerator: (req) => req.user.id,
+  message: { error: "Too many new groups. Please try again in an hour." },
+});
+
 export const reportLimiter = createLimiter({
   windowMs: 60 * MINUTE,
   limit: 10,

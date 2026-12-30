@@ -45,7 +45,9 @@ export interface Message {
   id: string;
   senderId: string;
   senderName: string;
-  recipientId: string;
+  senderAvatar?: string; // Only in groups
+  recipientId: string; // A person or a group
+  groupId?: string; // Only in groups
   content: string;
   timestamp: string;
   type: "text" | "image" | "voice" | "gif" | "system";
@@ -94,6 +96,21 @@ export const fromHistory = (msg: any): Message => ({
   height: msg.type === "gif" ? msg.attachment?.height : undefined,
   reactions: msg.reactions,
 });
+
+// For notifications
+export const describeMessage = ({
+  type,
+  content,
+}: Pick<Message, "type" | "content">) => {
+  if (type === "image") return "Sent a photo";
+  if (type === "voice") return "Sent a voice message";
+  return content.length > 80 ? `${content.slice(0, 80)}...` : content;
+};
+
+// What the server sends for a message in a group
+export const fromGroup = (
+  message: Omit<Message, "recipientId"> & { groupId: string },
+): Message => ({ ...message, recipientId: message.groupId });
 
 const isSame = (a: Message, b: Message) =>
   a.id === b.id ||
@@ -149,7 +166,9 @@ export const mergeMessages = (
     return known ? newest(known, m) : m;
   });
   return [...kept, ...updated].sort(
-    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+    (a, b) =>
+      new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime() ||
+      (a.id < b.id ? -1 : 1), // As the server sorts them
   );
 };
 
@@ -196,6 +215,13 @@ export const applyReceipt = (
       ? { ...m, status: furthest(m.status, status) }
       : m,
   );
+
+// Messages sent shortly after each other by the same person belong together
+const GROUP_GAP = 5 * 60 * 1000;
+export const belongTogether = (a: Message, b: Message) =>
+  a.senderId === b.senderId &&
+  !a.delivery === !b.delivery &&
+  new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime() < GROUP_GAP;
 
 const timeOf = ({ timestamp }: Message) => new Date(timestamp).getTime();
 

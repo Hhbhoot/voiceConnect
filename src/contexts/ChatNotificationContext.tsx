@@ -8,9 +8,14 @@ import React, {
 import { useLocation, useNavigate } from "react-router-dom";
 import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/components/ui/use-toast";
+import { useGroups, useOpenGroupId } from "@/contexts/GroupContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { useLoadConversations } from "@/hooks/use-load-conversations";
-import type { Message, ReceiptEvent } from "@/lib/messages";
+import {
+  describeMessage,
+  type Message,
+  type ReceiptEvent,
+} from "@/lib/messages";
 import { rememberReceipt } from "@/lib/receipts";
 import { authService } from "@/services/auth";
 import { setUnreadBadge } from "@/services/badge";
@@ -35,16 +40,12 @@ export const useChatNotifications = () => {
   return context;
 };
 
-const describeMessage = ({ type, content }: Message) => {
-  if (type === "image") return "Sent a photo";
-  if (type === "voice") return "Sent a voice message";
-  return content.length > 80 ? `${content.slice(0, 80)}...` : content;
-};
-
 export const ChatNotificationProvider: React.FC<{
   children: React.ReactNode;
 }> = ({ children }) => {
   const { socket, isConnected } = useSocket();
+  const groups = useGroups();
+  const openGroupId = useOpenGroupId();
   const loadConversations = useLoadConversations();
   const { toast } = useToast();
   const location = useLocation();
@@ -194,37 +195,44 @@ export const ChatNotificationProvider: React.FC<{
   // The chat itself also shows this
   useEffect(
     () =>
-      outbox.onFailed(({ recipient, error }) => {
-        if (openChatUserId === recipient.id) return;
+      outbox.onFailed(({ recipient, groupId, error }) => {
+        const openId = groupId ? openGroupId : openChatUserId;
+        if (openId === recipient.id) return;
+        const url = groupId
+          ? `/group?id=${groupId}`
+          : `/chat?user=${recipient.id}`;
         toast({
           variant: "destructive",
           title: `Message to ${recipient.username} not sent`,
           description: error,
           action:
             window.location.pathname === "/call" ? undefined : (
-              <ToastAction
-                altText="Open chat"
-                onClick={() => navigate(`/chat?user=${recipient.id}`)}
-              >
+              <ToastAction altText="Open chat" onClick={() => navigate(url)}>
                 Open
               </ToastAction>
             ),
         });
       }),
-    [openChatUserId, navigate, toast],
+    [openChatUserId, openGroupId, navigate, toast],
   );
 
   // The user is reading this chat: their old notifications are done
   useEffect(() => {
-    if (openChatUserId) notificationService.clearChatNotifications();
-  }, [openChatUserId]);
+    if (openChatUserId || openGroupId) {
+      notificationService.clearChatNotifications();
+    }
+  }, [openChatUserId, openGroupId]);
 
-  const unreadCount = Object.values(unread).reduce((sum, n) => sum + n, 0);
+  const unreadCount =
+    Object.values(unread).reduce((sum, n) => sum + n, 0) + groups.unreadCount;
 
   // Until the count is known, the icon keeps the number it has
   useEffect(() => {
-    if (isLoaded && authService.isAuthenticated()) setUnreadBadge(unreadCount);
-  }, [isLoaded, unread]); // Every load is new, also after signing in again
+    const areGroupsKnown = groups.isLoaded || groups.hasFailed;
+    if (isLoaded && areGroupsKnown && authService.isAuthenticated()) {
+      setUnreadBadge(unreadCount);
+    }
+  }, [isLoaded, unread, groups.groups, groups.hasFailed]); // Every load is new, also after signing in again
 
   return (
     <ChatNotificationContext.Provider value={{ unreadCount }}>

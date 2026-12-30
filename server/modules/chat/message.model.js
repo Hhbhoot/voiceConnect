@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { attachmentFields } from "./attachment.js";
 import { visibleReactions } from "./reactions.js";
 
 const QUOTE_LENGTH = 200;
@@ -42,19 +43,7 @@ const messageSchema = new mongoose.Schema(
       enum: ["text", "image", "file", "voice", "gif", "system"],
       default: "text",
     },
-    // For file attachments
-    attachment: {
-      filename: String,
-      originalName: String,
-      mimeType: String,
-      size: Number,
-      url: { type: String, maxlength: [500, "This file cannot be sent"] },
-      publicId: String,
-      caption: String,
-      duration: Number, // Voice messages, in seconds
-      width: Number, // GIFs, in pixels
-      height: Number,
-    },
+    attachment: attachmentFields,
     // Chosen by the sender's app, so that retrying cannot send a message twice
     clientId: {
       type: String,

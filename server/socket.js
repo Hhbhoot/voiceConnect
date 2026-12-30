@@ -3,6 +3,7 @@ import { getUserFromToken } from "./modules/auth/token.js";
 import { allSocketsRoomId } from "./modules/shared/validate.js";
 import userSocketHandler from "./modules/user/user.socket.js";
 import chatSocketHandler from "./modules/chat/chat.socket.js";
+import groupSocketHandler from "./modules/group/group.socket.js";
 import callSocketHandler from "./modules/call/call.socket.js";
 
 export const InitializeSocket = (server) => {
@@ -48,6 +49,7 @@ export const InitializeSocket = (server) => {
     // Initialize module socket handlers
     userSocketHandler(io, socket);
     chatSocketHandler(io, socket);
+    groupSocketHandler(io, socket);
     callSocketHandler(io, socket);
   });
 

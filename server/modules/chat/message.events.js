@@ -1,3 +1,4 @@
+import { fromAttachment } from "./attachment.js";
 import { canSee } from "./message.model.js";
 import { allSocketsRoomId, chatRoomId } from "../shared/validate.js";
 
@@ -20,13 +21,7 @@ export const toMessageEvent = (message, { userId, username }) => {
     isDeleted: seen.isDeleted || undefined,
     replyTo: seen.replyTo,
     reactions: seen.reactions,
-    imageUrl: type === "image" ? attachment?.url : undefined,
-    caption: type === "image" ? attachment?.caption : undefined,
-    audioUrl: type === "voice" ? attachment?.url : undefined,
-    duration: type === "voice" ? attachment?.duration : undefined,
-    gifUrl: type === "gif" ? attachment?.url : undefined,
-    width: type === "gif" ? attachment?.width : undefined,
-    height: type === "gif" ? attachment?.height : undefined,
+    ...fromAttachment(type, attachment),
   };
 };
 

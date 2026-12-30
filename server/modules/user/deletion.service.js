@@ -1,5 +1,7 @@
 import Block from "../block/block.model.js";
 import Contact from "../contact/contact.model.js";
+import { leaveAllGroups } from "../group/group.service.js";
+import GroupMessage from "../group/groupMessage.model.js";
 import Message from "../chat/message.model.js";
 import PushSubscription from "../push/push.model.js";
 import {
@@ -27,11 +29,13 @@ const eraseReceivedFiles = async (user, filter) => {
   const messages = Message.find(filter, "sender type attachment.url").cursor();
   for await (const message of messages) {
     try {
-      const isUsedElsewhere = await Message.exists({
+      const sameFile = {
         sender: message.sender,
-        recipient: { $ne: user },
         "attachment.url": message.attachment.url,
-      });
+      };
+      const isUsedElsewhere =
+        (await Message.exists({ ...sameFile, recipient: { $ne: user } })) ||
+        (await GroupMessage.exists(sameFile));
       if (!isUsedElsewhere) await deleteChatFile(message.sender, message);
     } catch (error) {
       if (!isHopeless(error)) {
@@ -53,6 +57,7 @@ const erase = async ({ _id, user, avatarPublicId, createdAt }) => {
     PushSubscription.deleteMany({ user }),
     Contact.deleteMany(either("requester", "recipient")),
     Block.deleteMany(either("blocker", "blocked")),
+    leaveAllGroups(user),
   ]);
 
   if (isUploadAvailable()) {

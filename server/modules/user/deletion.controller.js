@@ -4,6 +4,8 @@ import Block from "../block/block.model.js";
 import { endCallOf } from "../call/call.socket.js";
 import Message from "../chat/message.model.js";
 import Contact from "../contact/contact.model.js";
+import Group from "../group/group.model.js";
+import { leaveAllGroups } from "../group/group.service.js";
 import { allSocketsRoomId } from "../shared/validate.js";
 import {
   isEmailAvailable,
@@ -35,7 +37,10 @@ export const deleteAccount = async (req, res) => {
       return res.status(400).json({ error: "The password is not correct" });
     }
     const { user } = req;
-    const viewers = await findViewers(user.id);
+    const [viewers, groupMembers] = await Promise.all([
+      findViewers(user.id),
+      Group.partnersOf(user.id),
+    ]);
     // Only now: it may have changed while the password was checked
     const { avatarPublicId } =
       (await User.findById(user._id).select("+avatarPublicId")) ?? {};
@@ -70,7 +75,16 @@ export const deleteAccount = async (req, res) => {
       () => io.in(allSocketsRoomId(user.id)).disconnectSockets(true),
       DISCONNECT_DELAY,
     );
-    eraseInBackground(deletion);
+    // First without the files, which can take long: the others are told once the
+    // messages are gone
+    leaveAllGroups(user._id)
+      .catch((error) => console.error("Leave groups error:", error))
+      .finally(() => {
+        if (groupMembers.length > 0) {
+          io.to(groupMembers).emit("groups-changed", { deletedUser: user.id });
+        }
+        eraseInBackground(deletion);
+      });
     if (isEmailAvailable() && user.email) {
       sendAccountDeletedEmail(user.email).catch((error) =>
         console.error("Account deleted email error:", error.message),

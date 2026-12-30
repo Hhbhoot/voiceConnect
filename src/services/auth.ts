@@ -1,4 +1,5 @@
 import { API_CONFIG } from "@/config/env";
+import { clearDrafts } from "@/lib/drafts";
 import { setUnreadBadge } from "./badge";
 
 const API_URL = API_CONFIG.BASE_URL;
@@ -91,6 +92,7 @@ class AuthService {
     body: unknown,
   ): Promise<AuthResponse> {
     const session: AuthResponse = await post(path, body);
+    clearDrafts();
     localStorage.setItem("user", JSON.stringify(session.user));
     localStorage.setItem("token", session.token);
     return session;
@@ -103,6 +105,7 @@ class AuthService {
   }
 
   logout() {
+    clearDrafts();
     setUnreadBadge(0);
     localStorage.removeItem("user");
     localStorage.removeItem("token");

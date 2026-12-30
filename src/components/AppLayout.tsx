@@ -30,7 +30,7 @@ const NAV_ITEMS: NavItem[] = [
     to: "/messages",
     label: "Messages",
     icon: MessageSquare,
-    paths: ["/messages", "/chat"],
+    paths: ["/messages", "/chat", "/group"],
   },
   { to: "/history", label: "Calls", icon: Phone, paths: ["/history"] },
   { to: "/settings", label: "Settings", icon: Settings, paths: ["/settings"] },
@@ -112,7 +112,7 @@ const AppLayout = () => {
       </div>
 
       {/* Phones. Hidden in a chat, where the space is needed for messages. */}
-      {pathname !== "/chat" && (
+      {pathname !== "/chat" && pathname !== "/group" && (
         <nav
           className="grid shrink-0 grid-cols-4 border-t bg-card pb-[env(safe-area-inset-bottom)] md:hidden"
           aria-label="Main"

@@ -2,6 +2,7 @@ import express from "express";
 import { createServer } from "http";
 import cors from "cors";
 import dotenv from "dotenv";
+import mongoose from "mongoose";
 import path from "path";
 import morgan from "morgan";
 import { fileURLToPath } from "url";
@@ -16,6 +17,7 @@ import conversationRoutes from "./modules/chat/conversation.routes.js";
 import blockRoutes from "./modules/block/block.routes.js";
 import contactRoutes from "./modules/contact/contact.routes.js";
 import { addExistingContacts } from "./modules/contact/contact.migration.js";
+import groupRoutes from "./modules/group/group.routes.js";
 import healthRoutes from "./modules/health/health.routes.js";
 import callRoutes from "./modules/call/call.routes.js";
 import messageRoutes from "./modules/chat/message.routes.js";
@@ -84,6 +86,7 @@ app.use("/api/conversations", conversationRoutes);
 app.use("/api/messages", messageRoutes);
 app.use("/api/blocks", blockRoutes);
 app.use("/api/contacts", contactRoutes);
+app.use("/api/groups", groupRoutes);
 app.use("/api/calls", callRoutes);
 app.use("/api/reports", reportRoutes);
 app.use("/api/upload", uploadRoutes);
@@ -95,6 +98,16 @@ const PORT = process.env.PORT || 3001;
 // Nobody may connect before the contacts are there: their messages would be
 // refused
 await connectDatabase();
+// The indexes also prevent duplicates, such as a message that is sent twice
+await Promise.all(
+  Object.values(mongoose.models).map((model) =>
+    model
+      .init()
+      .catch((error) =>
+        console.error(`❌ Indexes of ${model.modelName}:`, error),
+      ),
+  ),
+);
 try {
   await addExistingContacts();
 } catch (error) {
