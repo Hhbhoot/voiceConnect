@@ -74,6 +74,10 @@ export const deleteChatFile = async (userId, { type, attachment }) => {
   });
 };
 
+// Cloudinary answers this for a file it can never delete: trying again is no use
+export const isHopeless = ({ http_code }) =>
+  http_code === 400 || http_code === 404;
+
 const MAX_ROUNDS = 100;
 
 // Deletes everything this user ever sent or uploaded for a chat. Files from

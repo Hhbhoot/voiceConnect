@@ -5,18 +5,18 @@ export const MAX_NAME_LENGTH = 50;
 
 const user = { type: mongoose.Schema.Types.ObjectId, ref: "User" };
 
+// A place among the messages. The id separates messages sent in the same
+// millisecond. Compared as a whole: the order of the fields counts.
+const position = { at: Date, message: mongoose.Schema.Types.ObjectId };
+
 const memberSchema = new mongoose.Schema(
   {
     user: { ...user, required: true },
     isAdmin: { type: Boolean, default: false },
     // Members do not see what was written before
     joinedAt: { type: Date, required: true },
-    // The newest message this member has seen. The id separates messages sent in
-    // the same millisecond. Compared as a whole: the order of the fields counts.
-    lastRead: {
-      at: Date,
-      message: mongoose.Schema.Types.ObjectId,
-    },
+    // The newest message this member has seen
+    lastRead: position,
   },
   { _id: false },
 );
@@ -26,6 +26,8 @@ const groupSchema = new mongoose.Schema(
     name: { type: String, required: true, maxlength: MAX_NAME_LENGTH },
     createdBy: { ...user, required: true },
     members: [memberSchema],
+    // Everyone left. Erased soon, with its messages.
+    isEmpty: Boolean,
     // Chosen by the creator's app, so that retrying cannot create a group twice
     clientId: { type: String, maxlength: 64 },
   },
@@ -33,6 +35,10 @@ const groupSchema = new mongoose.Schema(
 );
 
 groupSchema.index({ "members.user": 1 });
+groupSchema.index(
+  { isEmpty: 1 },
+  { partialFilterExpression: { isEmpty: true } },
+);
 groupSchema.index(
   { createdBy: 1, clientId: 1 },
   { unique: true, partialFilterExpression: { clientId: { $type: "string" } } },
@@ -83,6 +89,7 @@ groupSchema.statics.getActivity = async function (userId, groupIds) {
               $expr: {
                 $and: [ofGroup, { $gte: ["$createdAt", "$$joinedAt"] }],
               },
+              deletedFor: { $ne: id },
             },
           },
           { $sort: { createdAt: -1, _id: -1 } },
@@ -117,6 +124,8 @@ groupSchema.statics.getActivity = async function (userId, groupIds) {
                   { $ne: ["$sender", id] },
                 ],
               },
+              isDeleted: { $ne: true },
+              deletedFor: { $ne: id },
             },
           },
           { $count: "count" },

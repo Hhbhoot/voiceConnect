@@ -6,8 +6,17 @@ import { shorten } from "../shared/text.js";
 import { isValidId } from "../shared/validate.js";
 import User from "../user/user.model.js";
 import Group from "./group.model.js";
-import { toGroupMessage } from "./group.service.js";
-import GroupMessage from "./groupMessage.model.js";
+import {
+  emitGroupMessage,
+  eraseFile,
+  toGroupMessage,
+} from "./group.service.js";
+import { recordGroupRead } from "./groupReads.service.js";
+import GroupMessage, {
+  QUOTED,
+  canSee,
+  visibleTo,
+} from "./groupMessage.model.js";
 
 const DAY = 24 * 60 * 60;
 
@@ -18,8 +27,20 @@ const getClientId = ({ clientId }) =>
 const findSaved = (socket, clientId) =>
   clientId ? GroupMessage.findOne({ sender: socket.userId, clientId }) : null;
 
+// The message this one replies to. Without it the reply is still sent: it may
+// have been deleted meanwhile.
+const findQuoted = (group, member, { replyTo }) =>
+  isValidId(replyTo)
+    ? GroupMessage.exists({
+        _id: replyTo,
+        group: group._id,
+        isDeleted: { $ne: true },
+        ...visibleTo(member),
+      })
+    : undefined;
+
 // Saves the message, or finds it if this is a retry of one already saved
-const saveMessage = async (socket, group, message) => {
+const saveMessage = async (socket, group, member, message) => {
   const clientId = getClientId(message);
   try {
     const saved = await GroupMessage.create({
@@ -28,6 +49,7 @@ const saveMessage = async (socket, group, message) => {
       content: message.content,
       type: message.type || "text",
       attachment: toAttachment(message),
+      replyTo: await findQuoted(group, member, message),
       clientId,
     });
     return { saved, isNew: true };
@@ -64,22 +86,41 @@ export default (io, socket) => {
         return respond({ ok: false, error: "You are not in this group" });
       }
 
-      const { saved, isNew } = await saveMessage(socket, group, message);
+      const member = group.memberOf(socket.userId);
+      const { saved, isNew } = await saveMessage(
+        socket,
+        group,
+        member,
+        message,
+      );
       if (!saved.group.equals(group._id)) {
         return respond({ ok: false, error: "This message was already sent" });
       }
-      // The account may have been deleted, with its messages, just before this
-      // one was saved
-      if (isNew && !(await User.exists({ _id: socket.userId }))) {
-        await GroupMessage.deleteOne({ _id: saved._id });
-        return respond({ ok: false, error: "You are not in this group" });
+      // Saved by an earlier attempt, and deleted on another device since
+      if (!isNew && !canSee(saved, member)) {
+        return respond({ ok: true, message: null });
       }
-      const event = toGroupMessage(saved, sender);
-      respond({ ok: true, message: event });
-      if (!isNew) return;
+      await saved.populate(QUOTED);
+      const answer = {
+        ok: true,
+        message: toGroupMessage(saved, sender, member),
+      };
+      if (!isNew) return respond(answer);
 
-      io.to(group.memberIds()).emit("group-message", event);
-      for (const userId of group.memberIds()) {
+      // Who is in the group may have changed while it was saved. The sender may
+      // have left, also by deleting their account, and the group may be gone.
+      const current = await Group.findFor(socket.userId, groupId);
+      if (!current) {
+        await GroupMessage.deleteOne({ _id: saved._id });
+        respond({ ok: false, error: "You are not in this group" });
+        eraseFile(saved).catch((error) =>
+          console.error("Error deleting file:", error.message),
+        );
+        return;
+      }
+      respond(answer);
+      emitGroupMessage(io, "group-message", current, saved, sender);
+      for (const userId of current.memberIds()) {
         if (userId === socket.userId) continue;
         notifyDevices(
           io,
@@ -124,19 +165,7 @@ export default (io, socket) => {
         group: groupId,
       });
       if (!message) return;
-      const { modifiedCount } = await Group.updateOne(
-        { _id: groupId, "members.user": socket.userId },
-        {
-          $max: {
-            "members.$.lastRead": {
-              at: message.createdAt,
-              message: message._id,
-            },
-          },
-        },
-        { timestamps: false },
-      );
-      if (modifiedCount === 0) return;
+      if (!(await recordGroupRead(socket.userId, message))) return;
       // Clears the unread count in the user's other tabs and devices
       const activity = await Group.getActivity(socket.userId, [message.group]);
       io.to(socket.userId).emit("group-read", {

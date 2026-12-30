@@ -189,6 +189,40 @@ test("groups notify everyone but the sender", async () => {
   });
 });
 
+test("a first reaction in a group notifies the sender once", async () => {
+  const phone = await addDevice(alice);
+  const created = await request("/api/groups", {
+    token: alice.token,
+    body: { name: "Weekend", memberIds: [bob.user.id] },
+  });
+  const { id } = await created.json();
+  const { message } = await aliceSocket
+    .timeout(3000)
+    .emitWithAck("send-group-message", {
+      groupId: id,
+      message: { content: "party!", type: "text" },
+    });
+  const react = (account, emoji) =>
+    request(`/api/groups/${id}/messages/${message.id}/reaction`, {
+      method: "PUT",
+      token: account.token,
+      body: { emoji },
+    });
+  await react(bob, "🎉");
+  await react(bob, "👍");
+  await react(alice, "👍"); // To the own message
+  const push = await waitForPush(phone);
+  assert.equal(push.title, "Weekend");
+  assert.equal(push.body, `${bob.user.username} reacted 🎉 to "party!"`);
+  assert.equal(push.url, `/group?id=${id}`);
+  await wait(200);
+  assert.equal(phone.received.length, 1);
+  await request(`/api/push/subscriptions/${phone.id}`, {
+    method: "DELETE",
+    token: alice.token,
+  });
+});
+
 test("a first reaction notifies the sender once", async () => {
   const phone = await addDevice(bob);
   const bobSocket = await connect(bob);

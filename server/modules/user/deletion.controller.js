@@ -4,8 +4,7 @@ import Block from "../block/block.model.js";
 import { endCallOf } from "../call/call.socket.js";
 import Message from "../chat/message.model.js";
 import Contact from "../contact/contact.model.js";
-import Group from "../group/group.model.js";
-import { leaveAllGroups } from "../group/group.service.js";
+import { everyoneAround, leaveAllGroups } from "../group/group.service.js";
 import { allSocketsRoomId } from "../shared/validate.js";
 import {
   isEmailAvailable,
@@ -39,7 +38,7 @@ export const deleteAccount = async (req, res) => {
     const { user } = req;
     const [viewers, groupMembers] = await Promise.all([
       findViewers(user.id),
-      Group.partnersOf(user.id),
+      everyoneAround(user.id),
     ]);
     // Only now: it may have changed while the password was checked
     const { avatarPublicId } =

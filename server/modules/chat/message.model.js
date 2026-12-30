@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import { attachmentFields } from "./attachment.js";
 import { visibleReactions } from "./reactions.js";
 
-const QUOTE_LENGTH = 200;
+export const QUOTE_LENGTH = 200;
 
 // What is needed of the message a reply refers to, see toQuote
 export const QUOTED = {
