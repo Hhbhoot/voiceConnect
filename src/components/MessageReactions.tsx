@@ -6,6 +6,7 @@ interface MessageReactionsProps {
   reactions: ReactionSum[];
   nameOf: (userId: string) => string; // Not for the user
   disabled?: boolean;
+  isOnRight?: boolean; // Below one of the user's own messages
   onReact: (emoji: string | null) => void;
 }
 
@@ -14,12 +15,18 @@ const MessageReactions = ({
   reactions,
   nameOf,
   disabled = false,
+  isOnRight = false,
   onReact,
 }: MessageReactionsProps) => {
   if (reactions.length === 0) return null;
 
   return (
-    <div className="relative z-10 -mt-1.5 flex flex-wrap gap-1 px-2">
+    <div
+      className={cn(
+        "relative z-10 -mt-1.5 flex flex-wrap gap-1 px-2",
+        isOnRight && "justify-end",
+      )}
+    >
       {reactions.map(({ emoji, others, isOwn }) => {
         const names = [...others.map(nameOf), ...(isOwn ? ["you"] : [])];
         const label = `${emoji} from ${joinNames(names)}`;
@@ -31,7 +38,15 @@ const MessageReactions = ({
             aria-label={label}
             title={label}
             disabled={disabled}
-            onClick={() => onReact(isOwn ? null : emoji)}
+            onClick={(event) => {
+              // This button disappears: the message gets the focus instead
+              if (isOwn && others.length === 0) {
+                event.currentTarget
+                  .closest("li")
+                  ?.focus({ preventScroll: true });
+              }
+              onReact(isOwn ? null : emoji);
+            }}
             className={cn(
               "flex h-7 min-w-9 items-center justify-center gap-1 rounded-full border bg-card px-2 text-sm text-card-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               isOwn && "border-primary",

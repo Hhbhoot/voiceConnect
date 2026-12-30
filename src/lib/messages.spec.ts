@@ -12,7 +12,7 @@ import {
   withUnsent,
   type Message,
 } from "./messages";
-import { sumUpReactions, withoutPerson } from "./messages";
+import { sumUpReactions, withoutMessage, withoutPerson } from "./messages";
 
 const message = (n: number, extra: Partial<Message> = {}): Message => ({
   id: `m${n}`,
@@ -281,4 +281,15 @@ it("removes everything of a deleted account", () => {
   expect(left).toHaveLength(1);
   expect(left[0].replyTo).toBeUndefined();
   expect(left[0].reactions).toEqual([{ userId: "c", emoji: "👍", at: 2 }]);
+});
+
+it("hides a message the user deleted, also where it is quoted", () => {
+  const quote = { id: "m1", senderId: "alice", content: "message 1" };
+  const left = withoutMessage(
+    [message(1), message(2, { replyTo: quote }), message(3)],
+    "m1",
+  );
+  expect(ids(left)).toEqual(["m2", "m3"]);
+  expect(left[0].replyTo).toEqual({ id: "m1", isDeleted: true });
+  expect(left[1].replyTo).toBeUndefined();
 });

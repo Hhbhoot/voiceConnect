@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useToast } from "@/components/ui/use-toast";
+import { getDraftReply, setDraftReply } from "@/lib/drafts";
 import {
   sumUpReactions,
   toQuote,
@@ -12,6 +13,12 @@ interface Target {
   action: "reply" | "edit";
   message: Message; // As it was then. It may not be loaded any more.
 }
+
+// The reply that was started in this chat before
+const findReply = (chatId?: string): Target | null => {
+  const message = chatId && getDraftReply(chatId);
+  return message ? { action: "reply", message } : null;
+};
 
 interface Options {
   chatId?: string; // The person or group
@@ -42,7 +49,7 @@ export const useMessageActions = ({
   const chatIdRef = useRef(chatId);
   chatIdRef.current = chatId;
   // The message being answered or edited
-  const [target, setTarget] = useState<Target | null>(null);
+  const [target, setTarget] = useState<Target | null>(() => findReply(chatId));
   const targetMessage =
     messages.find((m) => m.id === target?.message.id) ?? target?.message;
   const isEditing = target?.action === "edit";
@@ -51,6 +58,11 @@ export const useMessageActions = ({
     text: "",
     reply: null,
   });
+  // Kept with the draft when another chat is opened
+  useEffect(() => {
+    const reply = isEditing ? draftRef.current.reply : target;
+    if (chatId) setDraftReply(chatId, reply?.message);
+  }, [target]);
   const [highlightedId, setHighlightedId] = useState<string>();
   // The user's own reactions the server has not confirmed yet, by message
   const [savingReactions, setSavingReactions] = useState<
@@ -191,6 +203,6 @@ export const useMessageActions = ({
     currentQuote,
     noteChanged,
     noteRemoved,
-    reset: () => setTarget(null), // For another chat
+    reset: () => setTarget(findReply(chatId)), // For another chat
   };
 };

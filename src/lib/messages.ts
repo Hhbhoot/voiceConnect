@@ -242,6 +242,14 @@ export const applyChange = (messages: Message[], changed: Message): Message[] =>
     return { ...m, replyTo };
   });
 
+// The user deleted a message for themselves
+export const withoutMessage = (messages: Message[], id: string): Message[] =>
+  messages
+    .filter((m) => m.id !== id)
+    .map((m) =>
+      m.replyTo?.id === id ? { ...m, replyTo: { id, isDeleted: true } } : m,
+    );
+
 // Same limit as the server
 const EDIT_LIMIT = 15 * 60 * 1000;
 export const canEdit = ({ type, timestamp }: Message) =>

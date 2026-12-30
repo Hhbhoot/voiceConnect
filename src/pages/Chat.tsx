@@ -35,6 +35,7 @@ import {
   refreshPage,
   toQuote,
   withUnsent,
+  withoutMessage,
   type Message,
   type ReactionEvent,
   type ReceiptEvent,
@@ -493,7 +494,7 @@ const Chat = () => {
   };
 
   const removeMessage = (messageId: string) => {
-    setMessages((prev) => prev.filter((m) => m.id !== messageId));
+    setMessages((prev) => withoutMessage(prev, messageId));
     actions.noteRemoved(messageId);
   };
 
@@ -720,6 +721,7 @@ const Chat = () => {
             reactions={reactions}
             nameOf={nameOf}
             disabled={!canWrite}
+            isOnRight={isOwn(message)}
             onReact={(emoji) => actions.react(message, emoji)}
           />
         }
