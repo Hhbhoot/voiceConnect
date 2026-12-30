@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { Camera, Loader2, LogOut } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Loader2, LogOut } from "lucide-react";
 import PasswordInput from "@/components/PasswordInput";
+import PhotoField from "@/components/PhotoField";
 import SignOutTrigger from "@/components/SignOutTrigger";
 import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,6 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { describeError } from "@/lib/errors";
-import { toSquareJpeg } from "@/lib/image";
 import { profileService } from "@/services/profile";
 
 // New accounts get a placeholder picture; it counts as "no photo"
@@ -137,12 +137,11 @@ const ChangePasswordDialog = ({
 const ProfileSettings = () => {
   const user = useCurrentUser();
   const { toast } = useToast();
-  const fileRef = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState<string>();
   const [username, setUsername] = useState(user?.username ?? "");
   const [nameError, setNameError] = useState("");
   const [isSavingName, setIsSavingName] = useState(false);
-  const [photoStatus, setPhotoStatus] = useState<"idle" | "saving">("idle");
+  const [isSavingPhoto, setIsSavingPhoto] = useState(false);
   const [isPasswordOpen, setIsPasswordOpen] = useState(false);
 
   // The email is not kept on the device
@@ -173,95 +172,22 @@ const ProfileSettings = () => {
     }
   };
 
-  const changePhoto = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = ""; // The same file can be chosen again
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      toast({
-        title: "This is not a photo",
-        description: "Choose a JPG, PNG or WebP file.",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    setPhotoStatus("saving");
-    try {
-      await profileService.setPhoto(await toSquareJpeg(file));
-      toast({ title: "Profile photo saved" });
-    } catch (error) {
-      toast({
-        title: "Photo not saved",
-        description: describeError(error),
-        variant: "destructive",
-      });
-    } finally {
-      setPhotoStatus("idle");
-    }
-  };
-
-  const removePhoto = async () => {
-    setPhotoStatus("saving");
-    try {
-      await profileService.removePhoto();
-      toast({ title: "Profile photo removed" });
-    } catch (error) {
-      toast({
-        title: "Photo not removed",
-        description: describeError(error),
-        variant: "destructive",
-      });
-    } finally {
-      setPhotoStatus("idle");
-    }
-  };
-
   return (
     <section className="gap-8 lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
       <h2 className="mb-2 px-1 text-sm font-semibold text-muted-foreground lg:pt-4 lg:text-foreground">
         Profile
       </h2>
       <div className="divide-y rounded-lg border bg-card">
-        <div className="flex flex-col items-center gap-4 p-4 sm:flex-row">
-          <div className="relative">
-            <UserAvatar user={user} size="xl" />
-            {photoStatus === "saving" && (
-              <span
-                role="status"
-                className="absolute inset-0 flex items-center justify-center rounded-full bg-black/50"
-              >
-                <Loader2 className="h-6 w-6 animate-spin text-white" />
-                <span className="sr-only">Saving photo</span>
-              </span>
-            )}
-          </div>
-          <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              className="hidden"
-              onChange={changePhoto}
-            />
-            <Button
-              variant="outline"
-              onClick={() => fileRef.current?.click()}
-              disabled={photoStatus === "saving"}
-            >
-              <Camera />
-              {hasPhoto(user?.avatar) ? "Change photo" : "Add photo"}
-            </Button>
-            {hasPhoto(user?.avatar) && (
-              <Button
-                variant="ghost"
-                onClick={removePhoto}
-                disabled={photoStatus === "saving"}
-              >
-                Remove
-              </Button>
-            )}
-          </div>
+        <div className="p-4">
+          <PhotoField
+            name="Profile photo"
+            avatar={<UserAvatar user={user} size="xl" />}
+            hasPhoto={hasPhoto(user?.avatar)}
+            isSaving={isSavingPhoto}
+            onSavingChange={setIsSavingPhoto}
+            onSave={profileService.setPhoto}
+            onRemove={profileService.removePhoto}
+          />
         </div>
 
         <form onSubmit={saveName} className="space-y-2 p-4" noValidate>

@@ -1,4 +1,5 @@
 import { sendNotification } from "web-push";
+import User from "../user/user.model.js";
 import PushSubscription from "./push.model.js";
 
 const SEND_TIMEOUT = 10000;
@@ -44,11 +45,12 @@ const send = async (subscription, payload, options) => {
 // ttl           seconds to keep trying while a device is off
 // topic         replaces an earlier undelivered notification with this topic
 // exceptDevice  device that caused the notification
+// chatId        person or group it is about: nothing is sent if the user muted it
 export const notifyDevices = async (
   io,
   userId,
   notification,
-  { ttl, topic, exceptDevice },
+  { ttl, topic, exceptDevice, chatId },
 ) => {
   try {
     const vapidDetails = getVapidDetails();
@@ -67,6 +69,7 @@ export const notifyDevices = async (
       ({ deviceId }) => !skipped.has(deviceId),
     );
     if (targets.length === 0) return 0;
+    if (chatId && (await User.exists({ _id: userId, muted: chatId }))) return 0;
 
     const payload = JSON.stringify(
       typeof notification === "function" ? await notification() : notification,

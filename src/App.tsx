@@ -8,6 +8,7 @@ import { ChatNotificationProvider } from "./contexts/ChatNotificationContext";
 import { ContactProvider } from "./contexts/ContactContext";
 import { GroupProvider } from "./contexts/GroupContext";
 import { IncomingCallProvider } from "./contexts/IncomingCallContext";
+import { MuteProvider } from "./contexts/MuteContext";
 import { SocketProvider } from "./contexts/SocketContext";
 import Call from "./pages/Call";
 import Chat from "./pages/Chat";
@@ -44,68 +45,70 @@ const App = () => (
           <BlockProvider>
             <ContactProvider>
               <IncomingCallProvider>
-                <GroupProvider>
-                  <ChatNotificationProvider>
-                    <Routes>
-                      <Route
-                        path="/"
-                        element={
-                          <GuestRoute>
-                            <Login />
-                          </GuestRoute>
-                        }
-                      />
-                      <Route
-                        path="/register"
-                        element={
-                          <GuestRoute>
-                            <Register />
-                          </GuestRoute>
-                        }
-                      />
-                      <Route
-                        path="/forgot-password"
-                        element={
-                          <GuestRoute>
-                            <ForgotPassword />
-                          </GuestRoute>
-                        }
-                      />
-                      <Route
-                        path="/reset-password"
-                        element={<ResetPassword />}
-                      />
-                      <Route
-                        element={
-                          <ProtectedRoute>
-                            <AppLayout />
-                          </ProtectedRoute>
-                        }
-                      >
-                        <Route path="/dashboard" element={<Dashboard />} />
-                        <Route element={<MessagesLayout />}>
-                          <Route
-                            path="/messages"
-                            element={<NoChatSelected />}
-                          />
-                          <Route path="/chat" element={<Chat />} />
-                          <Route path="/group" element={<GroupChat />} />
+                <MuteProvider>
+                  <GroupProvider>
+                    <ChatNotificationProvider>
+                      <Routes>
+                        <Route
+                          path="/"
+                          element={
+                            <GuestRoute>
+                              <Login />
+                            </GuestRoute>
+                          }
+                        />
+                        <Route
+                          path="/register"
+                          element={
+                            <GuestRoute>
+                              <Register />
+                            </GuestRoute>
+                          }
+                        />
+                        <Route
+                          path="/forgot-password"
+                          element={
+                            <GuestRoute>
+                              <ForgotPassword />
+                            </GuestRoute>
+                          }
+                        />
+                        <Route
+                          path="/reset-password"
+                          element={<ResetPassword />}
+                        />
+                        <Route
+                          element={
+                            <ProtectedRoute>
+                              <AppLayout />
+                            </ProtectedRoute>
+                          }
+                        >
+                          <Route path="/dashboard" element={<Dashboard />} />
+                          <Route element={<MessagesLayout />}>
+                            <Route
+                              path="/messages"
+                              element={<NoChatSelected />}
+                            />
+                            <Route path="/chat" element={<Chat />} />
+                            <Route path="/group" element={<GroupChat />} />
+                          </Route>
+                          <Route path="/history" element={<History />} />
+                          <Route path="/settings" element={<Settings />} />
                         </Route>
-                        <Route path="/history" element={<History />} />
-                        <Route path="/settings" element={<Settings />} />
-                      </Route>
-                      <Route
-                        path="/call"
-                        element={
-                          <ProtectedRoute>
-                            <Call />
-                          </ProtectedRoute>
-                        }
-                      />
-                      <Route path="*" element={<NotFound />} />
-                    </Routes>
-                  </ChatNotificationProvider>
-                </GroupProvider>
+                        <Route
+                          path="/call"
+                          element={
+                            <ProtectedRoute>
+                              <Call />
+                            </ProtectedRoute>
+                          }
+                        />
+                        <Route path="*" element={<NotFound />} />
+                      </Routes>
+                    </ChatNotificationProvider>
+                  </GroupProvider>
+                </MuteProvider>
               </IncomingCallProvider>
             </ContactProvider>
           </BlockProvider>

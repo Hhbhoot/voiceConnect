@@ -98,6 +98,11 @@ const userSchema = new mongoose.Schema(
         max: 100,
       },
     },
+    // People and groups whose messages send this person no notifications, by id
+    muted: {
+      type: [mongoose.Schema.Types.ObjectId],
+      select: false,
+    },
     // Activity tracking
     totalCalls: {
       type: Number,
@@ -120,6 +125,7 @@ const userSchema = new mongoose.Schema(
 // Indexes for better query performance
 userSchema.index({ isOnline: 1 });
 userSchema.index({ lastSeen: -1 });
+userSchema.index({ muted: 1 }); // To forget deleted accounts
 userSchema.index({ "passwordReset.tokenHash": 1 }, { sparse: true });
 
 // Virtual for user's full profile
@@ -160,6 +166,7 @@ userSchema.methods.toJSON = function () {
   delete userObject.passwordReset;
   delete userObject.avatarPublicId;
   delete userObject.tokenVersion;
+  delete userObject.muted;
   delete userObject.socketId;
   delete userObject.__v;
 
@@ -203,6 +210,12 @@ userSchema.statics.findByUsername = function (username) {
 userSchema.statics.findByEmail = function (email) {
   // Emails are stored lowercase, so an exact match is case-insensitive
   return this.findOne({ email: email.toLowerCase() });
+};
+
+// Ids of the people and groups this user muted
+userSchema.statics.mutedBy = async function (userId) {
+  const user = await this.findById(userId, "muted");
+  return (user?.muted ?? []).map(String);
 };
 
 userSchema.statics.getOnlineUsers = function () {

@@ -189,7 +189,7 @@ const setReaction = async (req, res, message, emoji) => {
         tag: `reaction-${userId}`,
         url: `/chat?user=${userId}`,
       },
-      { ttl: DAY, topic: `r-${userId}` },
+      { ttl: DAY, topic: `r-${userId}`, chatId: userId },
     );
   }
 };

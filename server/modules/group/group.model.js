@@ -24,6 +24,9 @@ const memberSchema = new mongoose.Schema(
 const groupSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, maxlength: MAX_NAME_LENGTH },
+    avatar: String, // The address of the group's photo
+    // Where it is stored, to delete it when it is replaced
+    avatarPublicId: { type: String, select: false },
     createdBy: { ...user, required: true },
     members: [memberSchema],
     // Everyone left. Erased soon, with its messages.
@@ -35,6 +38,7 @@ const groupSchema = new mongoose.Schema(
 );
 
 groupSchema.index({ "members.user": 1 });
+groupSchema.index({ avatarPublicId: 1 }, { sparse: true });
 groupSchema.index(
   { isEmpty: 1 },
   { partialFilterExpression: { isEmpty: true } },
@@ -143,9 +147,11 @@ groupSchema.statics.getActivity = async function (userId, groupIds) {
   return new Map(activity.map((entry) => [entry._id.toString(), entry]));
 };
 
-groupSchema.statics.getUnreadCount = async function (userId) {
+groupSchema.statics.getUnreadCount = async function (userId, exceptGroups) {
   const activity = await this.getActivity(userId);
-  return [...activity.values()].reduce((sum, g) => sum + g.unreadCount, 0);
+  return [...activity.values()]
+    .filter(({ _id }) => !exceptGroups.includes(_id.toString()))
+    .reduce((sum, { unreadCount }) => sum + unreadCount, 0);
 };
 
 export default mongoose.model("Group", groupSchema);

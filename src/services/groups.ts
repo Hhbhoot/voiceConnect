@@ -14,6 +14,7 @@ export interface GroupMember extends Person {
 export interface Group {
   id: string;
   name: string;
+  avatar?: string; // The address of its photo
   createdAt: string;
   createdBy: string; // User id
   members: GroupMember[];
@@ -72,6 +73,17 @@ export const groupService = {
     memberIds: string[];
     clientId: string;
   }): Promise<Group> => fromServer(await request("", withBody("POST", group))),
+  rename: async (groupId: string, name: string): Promise<Group> =>
+    fromServer(await request(`/${groupId}`, withBody("PATCH", { name }))),
+  setPhoto: async (groupId: string, photo: Blob): Promise<Group> => {
+    const body = new FormData();
+    body.append("avatar", photo, "photo.jpg");
+    return fromServer(
+      await request(`/${groupId}/avatar`, { method: "PUT", body }),
+    );
+  },
+  removePhoto: async (groupId: string): Promise<Group> =>
+    fromServer(await request(`/${groupId}/avatar`, { method: "DELETE" })),
   addMembers: async (groupId: string, memberIds: string[]): Promise<Group> =>
     fromServer(
       await request(`/${groupId}/members`, withBody("POST", { memberIds })),

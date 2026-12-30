@@ -164,7 +164,7 @@ export default (io, socket) => {
             url: `/chat?user=${socket.userId}`,
             unreadCount: await countUnread(recipientId),
           }),
-          { ttl: 3 * DAY, topic: socket.userId },
+          { ttl: 3 * DAY, topic: socket.userId, chatId: socket.userId },
         );
       }
 

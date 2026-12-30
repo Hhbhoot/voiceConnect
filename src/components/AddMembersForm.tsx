@@ -23,7 +23,7 @@ interface AddMembersFormProps {
 
 const AddMembersForm = ({ group, onDone }: AddMembersFormProps) => {
   const { toast } = useToast();
-  const { put, reload } = useGroups();
+  const { update, reload } = useGroups();
   const { contacts, hasFailed, load } = useContactList();
   const [chosen, setChosen] = useState<string[]>([]);
   const [error, setError] = useState("");
@@ -51,7 +51,7 @@ const AddMembersForm = ({ group, onDone }: AddMembersFormProps) => {
     setError("");
     setIsSaving(true);
     try {
-      put(await groupService.addMembers(group.id, added));
+      update(await groupService.addMembers(group.id, added));
       if (isOpenRef.current) onDone();
     } catch (failure) {
       console.error("Error adding members:", failure);

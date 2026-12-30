@@ -16,10 +16,12 @@ import MessageMenu from "@/components/MessageMenu";
 import MessageQuote from "@/components/MessageQuote";
 import MessageReactions from "@/components/MessageReactions";
 import MessageRow from "@/components/MessageRow";
+import MutedIcon from "@/components/MutedIcon";
 import ReactionPicker from "@/components/ReactionPicker";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/use-toast";
 import { useGroups, useOpenGroupId } from "@/contexts/GroupContext";
+import { useMutes } from "@/contexts/MuteContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useMessageActions } from "@/hooks/use-message-actions";
@@ -68,6 +70,7 @@ const GroupConversation = ({ group }: { group: Group }) => {
   const { state } = useLocation();
   const navigate = useNavigate();
   const { drop } = useGroups();
+  const { isMuted } = useMutes();
   const { toast } = useToast();
   const { socket, isConnected } = useSocket();
   const currentUser = useCurrentUser();
@@ -395,9 +398,14 @@ const GroupConversation = ({ group }: { group: Group }) => {
     <>
       <header className="flex h-16 shrink-0 items-center gap-2 border-b bg-card px-2 sm:gap-3 sm:px-4">
         <BackButton />
-        <GroupAvatar name={group.name} />
+        <GroupAvatar group={group} />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate font-semibold leading-tight">{group.name}</h1>
+          <div className="flex items-center gap-1.5">
+            <h1 className="truncate font-semibold leading-tight">
+              {group.name}
+            </h1>
+            {isMuted(group.id) && <MutedIcon />}
+          </div>
           <p className="truncate text-sm text-muted-foreground">
             {listMembers(group, currentUser?.id)}
           </p>

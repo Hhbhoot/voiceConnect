@@ -8,6 +8,7 @@ import React, {
 import { useLocation, useNavigate } from "react-router-dom";
 import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/components/ui/use-toast";
+import { useMutes } from "@/contexts/MuteContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { setDraft, setDraftReply } from "@/lib/drafts";
 import { addToGroup, changeInGroup, renameMember } from "@/lib/groups";
@@ -23,9 +24,10 @@ interface GroupContextType {
   isLoaded: boolean;
   hasFailed: boolean; // The newest request did
   reload: () => Promise<Group[] | null>; // Null if it failed
-  put: (group: Group) => void; // One the user just created or changed
+  put: (group: Group) => void; // One the user just created
+  update: (group: Group) => void; // One the user just changed
   drop: (groupId: string) => void; // One the user just left
-  unreadCount: number; // In all groups
+  unreadCount: number; // In all groups that are not muted
 }
 
 interface GroupsChanged {
@@ -75,6 +77,10 @@ export const GroupProvider: React.FC<{ children: React.ReactNode }> = ({
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const openGroupId = useOpenGroupId();
+  const { isMuted, isKnown: areMutesKnown } = useMutes();
+  // Until it is known, nothing pops up that may be muted
+  const isQuietRef = useRef(isMuted);
+  isQuietRef.current = (id) => !areMutesKnown || isMuted(id);
   const placeRef = useRef({ pathname, openGroupId });
   placeRef.current = { pathname, openGroupId };
   const [groups, setGroups] = useState<Group[]>([]);
@@ -212,7 +218,7 @@ export const GroupProvider: React.FC<{ children: React.ReactNode }> = ({
       show(message, !isOwn && !isOpen);
       const group = groupsRef.current.find((g) => g.id === data.groupId);
       if (!group) reload();
-      if (isOwn || isOpen) return;
+      if (isOwn || isOpen || isQuietRef.current(data.groupId)) return;
       if (group) {
         announce(group, `${message.senderName}: ${describeMessage(message)}`);
       }
@@ -255,11 +261,30 @@ export const GroupProvider: React.FC<{ children: React.ReactNode }> = ({
     setGroups((prev) => [group, ...prev.filter((g) => g.id !== group.id)]);
   };
 
-  const unreadCount = groups.reduce((sum, g) => sum + g.unreadCount, 0);
+  // The answer may be late: the user may have been removed, or someone else may
+  // have changed the group since
+  const update = (group: Group) => {
+    changesRef.current += 1;
+    setGroups((prev) => prev.map((g) => (g.id === group.id ? group : g)));
+    reload();
+  };
+
+  const unreadCount = groups
+    .filter((g) => !isMuted(g.id))
+    .reduce((sum, g) => sum + g.unreadCount, 0);
 
   return (
     <GroupContext.Provider
-      value={{ groups, isLoaded, hasFailed, reload, put, drop, unreadCount }}
+      value={{
+        groups,
+        isLoaded,
+        hasFailed,
+        reload,
+        put,
+        update,
+        drop,
+        unreadCount,
+      }}
     >
       {children}
     </GroupContext.Provider>

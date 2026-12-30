@@ -127,13 +127,13 @@ export default (io, socket) => {
           userId,
           async () => ({
             type: "group",
-            title: group.name,
+            title: current.name,
             body: `${sender.username}: ${shorten(saved.content)}`,
             tag: `group-${group.id}`,
             url: `/group?id=${group.id}`,
             unreadCount: await countUnread(userId),
           }),
-          { ttl: 3 * DAY, topic: `g-${group.id}` },
+          { ttl: 3 * DAY, topic: `g-${group.id}`, chatId: group.id },
         );
       }
       await User.updateOne(

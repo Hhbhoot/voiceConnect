@@ -9,6 +9,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/components/ui/use-toast";
 import { useGroups, useOpenGroupId } from "@/contexts/GroupContext";
+import { useMutes } from "@/contexts/MuteContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { useLoadConversations } from "@/hooks/use-load-conversations";
 import {
@@ -23,7 +24,7 @@ import { notificationService } from "@/services/notifications";
 import { outbox } from "@/services/outbox";
 
 interface ChatNotificationContextType {
-  unreadCount: number;
+  unreadCount: number; // Without muted chats
 }
 
 const ChatNotificationContext = createContext<
@@ -46,6 +47,7 @@ export const ChatNotificationProvider: React.FC<{
   const { socket, isConnected } = useSocket();
   const groups = useGroups();
   const openGroupId = useOpenGroupId();
+  const { muted, isMuted, isKnown: areMutesKnown } = useMutes();
   const loadConversations = useLoadConversations();
   const { toast } = useToast();
   const location = useLocation();
@@ -148,6 +150,7 @@ export const ChatNotificationProvider: React.FC<{
 
       setUnread((prev) => ({ ...prev, [senderId]: (prev[senderId] ?? 0) + 1 }));
 
+      if (!areMutesKnown || isMuted(senderId)) return;
       if (!isVisible) {
         notificationService.showChatMessageNotification(
           senderName,
@@ -190,7 +193,15 @@ export const ChatNotificationProvider: React.FC<{
       socket.off("message", handleMessage);
       socket.off("messages-read", handleRead);
     };
-  }, [socket, openChatUserId, isOnMessages, navigate, toast]);
+  }, [
+    socket,
+    openChatUserId,
+    isOnMessages,
+    muted,
+    areMutesKnown,
+    navigate,
+    toast,
+  ]);
 
   // The chat itself also shows this
   useEffect(
@@ -223,16 +234,20 @@ export const ChatNotificationProvider: React.FC<{
     }
   }, [openChatUserId, openGroupId]);
 
-  const unreadCount =
-    Object.values(unread).reduce((sum, n) => sum + n, 0) + groups.unreadCount;
+  const unreadInChats = Object.entries(unread)
+    .filter(([id]) => !isMuted(id))
+    .reduce((sum, [, count]) => sum + count, 0);
+  // Without a number until it is known which chats are muted
+  const unreadCount = areMutesKnown ? unreadInChats + groups.unreadCount : 0;
 
   // Until the count is known, the icon keeps the number it has
   useEffect(() => {
     const areGroupsKnown = groups.isLoaded || groups.hasFailed;
-    if (isLoaded && areGroupsKnown && authService.isAuthenticated()) {
+    const isComplete = isLoaded && areGroupsKnown && areMutesKnown;
+    if (isComplete && authService.isAuthenticated()) {
       setUnreadBadge(unreadCount);
     }
-  }, [isLoaded, unread, groups.groups, groups.hasFailed]); // Every load is new, also after signing in again
+  }, [isLoaded, unread, groups.groups, groups.hasFailed, muted, areMutesKnown]); // Every load is new, also after signing in again
 
   return (
     <ChatNotificationContext.Provider value={{ unreadCount }}>

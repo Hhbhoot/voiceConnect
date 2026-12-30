@@ -1,5 +1,12 @@
 import { useRef, useState } from "react";
-import { Ban, Flag, MoreVertical, UserMinus } from "lucide-react";
+import {
+  Ban,
+  Bell,
+  BellOff,
+  Flag,
+  MoreVertical,
+  UserMinus,
+} from "lucide-react";
 import ReportDialog from "@/components/ReportDialog";
 import {
   AlertDialog,
@@ -20,6 +27,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useBlocks } from "@/contexts/BlockContext";
 import { useContacts } from "@/contexts/ContactContext";
+import { useMutes } from "@/contexts/MuteContext";
 import type { Person } from "@/services/contacts";
 
 export type PersonAction = "remove" | "block" | "report";
@@ -27,6 +35,7 @@ export type PersonAction = "remove" | "block" | "report";
 interface PersonMenuProps {
   person: Person;
   isContact?: boolean;
+  canMute?: boolean; // Their messages
   onChoose: (action: PersonAction, person: Person, button: HTMLElement) => void;
 }
 
@@ -34,10 +43,13 @@ interface PersonMenuProps {
 export const PersonMenu = ({
   person,
   isContact = false,
+  canMute = false,
   onChoose,
 }: PersonMenuProps) => {
   const { isBlocked, isSaving } = useBlocks();
   const { isSaving: isSavingContact } = useContacts();
+  const { isMuted, setMuted } = useMutes();
+  const muted = isMuted(person.id);
   const buttonRef = useRef<HTMLButtonElement>(null);
   // Passed on once the menu is closed, as it moves the focus back
   const chosenRef = useRef<PersonAction | null>(null);
@@ -66,6 +78,20 @@ export const PersonMenu = ({
           onChoose(action, person, buttonRef.current);
         }}
       >
+        {canMute && (
+          <DropdownMenuItem
+            onSelect={() =>
+              setMuted({ id: person.id, name: person.username }, !muted)
+            }
+          >
+            {muted ? (
+              <Bell className="mr-2 h-4 w-4" />
+            ) : (
+              <BellOff className="mr-2 h-4 w-4" />
+            )}
+            {muted ? "Unmute messages" : "Mute messages"}
+          </DropdownMenuItem>
+        )}
         {isContact && (
           <DropdownMenuItem
             disabled={isSavingContact}

@@ -115,6 +115,15 @@ export const addMembersLimiter = createLimiter({
   message: { error: "Too many people added. Please try again in an hour." },
 });
 
+// Uploading many photos, and disturbing everyone in a group with changes
+export const changeGroupLimiter = createLimiter({
+  windowMs: 60 * MINUTE,
+  limit: 60,
+  skipFailedRequests: true,
+  keyGenerator: (req) => req.user.id,
+  message: { error: "Too many changes. Please try again in an hour." },
+});
+
 export const reportLimiter = createLimiter({
   windowMs: 60 * MINUTE,
   limit: 10,

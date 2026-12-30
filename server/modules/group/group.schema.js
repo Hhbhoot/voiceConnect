@@ -15,16 +15,20 @@ const memberIds = z
 
 export const addMembersSchema = z.object({ memberIds });
 
+const name = z
+  .string({ error: "Give the group a name" })
+  .trim()
+  .min(1, "Give the group a name")
+  // As the app and the database count: an emoji is two or more
+  .refine(
+    (name) => name.length <= MAX_NAME_LENGTH,
+    `Use up to ${MAX_NAME_LENGTH} characters`,
+  );
+
+export const renameGroupSchema = z.object({ name });
+
 export const createGroupSchema = z.object({
-  name: z
-    .string({ error: "Give the group a name" })
-    .trim()
-    .min(1, "Give the group a name")
-    // As the app and the database count: an emoji is two or more
-    .refine(
-      (name) => name.length <= MAX_NAME_LENGTH,
-      `Use up to ${MAX_NAME_LENGTH} characters`,
-    ),
+  name,
   memberIds, // Without the person who creates it
   clientId: z.string().max(64).optional(),
 });
