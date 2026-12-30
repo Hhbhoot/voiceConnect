@@ -1,47 +1,30 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
-import {
-  ArrowDown,
-  ArrowLeft,
-  Check,
-  ImagePlus,
-  MessageSquare,
-  Mic,
-  Phone,
-  SendHorizontal,
-  Video,
-  X,
-} from "lucide-react";
+import { ArrowLeft, Phone, Video } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
-import ChatImage from "@/components/ChatImage";
 import DeleteMessageDialog from "@/components/DeleteMessageDialog";
-import ChatGif from "@/components/ChatGif";
-import EmojiPicker from "@/components/EmojiPicker";
-import EmptyState from "@/components/EmptyState";
-import GifPicker from "@/components/GifPicker";
 import IconButton from "@/components/IconButton";
-import ImageUpload from "@/components/ImageUpload";
+import MessageComposer, {
+  type MessageDraft,
+} from "@/components/MessageComposer";
+import MessageList, { type MessageListHandle } from "@/components/MessageList";
 import MessageMenu from "@/components/MessageMenu";
 import MessageQuote from "@/components/MessageQuote";
 import MessageReactions from "@/components/MessageReactions";
-import MessageInfo from "@/components/MessageInfo";
 import { PersonMenu, usePersonDialogs } from "@/components/PersonMenu";
 import UserAvatar from "@/components/UserAvatar";
+import MessageRow from "@/components/MessageRow";
 import ReactionPicker from "@/components/ReactionPicker";
-import VoiceMessage from "@/components/VoiceMessage";
-import VoiceRecorder from "@/components/VoiceRecorder";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
 import { API_CONFIG } from "@/config/env";
 import { useBlocks } from "@/contexts/BlockContext";
 import { useContacts } from "@/contexts/ContactContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { useOutbox } from "@/hooks/use-outbox";
-import { formatDay, formatDuration, formatTime } from "@/lib/format";
+import { getDraft, setDraft } from "@/lib/drafts";
 import type { OutboxMessage } from "@/lib/outbox";
 import {
-  MAX_MESSAGE_LENGTH,
   PAGE_SIZE,
   applyChange,
   applyReaction,
@@ -58,27 +41,17 @@ import {
   type ReceiptEvent,
 } from "@/lib/messages";
 import { withReceipts } from "@/lib/receipts";
-import { cn, createId } from "@/lib/utils";
+import { createId } from "@/lib/utils";
 import { authFetch, authService, type User } from "@/services/auth";
 import { blockService } from "@/services/blocks";
 import { chatState } from "@/services/chat";
 import { contactService } from "@/services/contacts";
-import { hasGifs, type Gif } from "@/services/gifs";
 import { messageService } from "@/services/messages";
 import { outbox } from "@/services/outbox";
 
 const REFRESH_PAGE_SIZE = 100; // The most the server sends at once
 
 const fromServer = (msg: any) => withReceipts(fromHistory(msg), msg.id);
-
-const dayOf = (timestamp: string) => new Date(timestamp).toDateString();
-
-// Messages sent shortly after each other are shown as one group
-const GROUP_GAP = 5 * 60 * 1000;
-const isSameGroup = (a: Message, b: Message) =>
-  a.senderId === b.senderId &&
-  !a.delivery === !b.delivery &&
-  new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime() < GROUP_GAP;
 
 interface Target {
   action: "reply" | "edit";
@@ -130,11 +103,10 @@ const Chat = () => {
     savedMessages.find((m) => m.id === target?.message.id) ?? target?.message;
   const isEditing = target?.action === "edit";
   // What the user was writing before editing started
-  const draftRef = useRef<{
-    text: string;
-    reply: Target | null;
-    drafts: Record<string, string>; // Of the chats opened before
-  }>({ text: "", reply: null, drafts: {} });
+  const draftRef = useRef<{ text: string; reply: Target | null }>({
+    text: "",
+    reply: null,
+  });
   const shownUserIdRef = useRef<string>();
   const [deleting, setDeleting] = useState<Message | null>(null);
   const [highlightedId, setHighlightedId] = useState<string>();
@@ -143,9 +115,6 @@ const Chat = () => {
   const [isOnline, setIsOnline] = useState(chatUser?.isOnline ?? false);
   // A new name or photo of the other person, while this chat is open
   const [partnerProfile, setPartnerProfile] = useState<Partial<User>>({});
-  const [showImageUpload, setShowImageUpload] = useState(false);
-  const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
-  const [showGifs, setShowGifs] = useState(false);
   const [reactingTo, setReactingTo] = useState<Message | null>(null);
   // The user\'s own reactions the server has not confirmed yet, by message
   const [savingReactions, setSavingReactions] = useState<
@@ -154,9 +123,9 @@ const Chat = () => {
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
   const [hasOlder, setHasOlder] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
-  const [hasUnseen, setHasUnseen] = useState(false);
-  const viewportRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<MessageListHandle>(null);
+  // A new list for every chat that is opened, at its newest message
+  const [listKey, setListKey] = useState(0);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const unblockButtonRef = useRef<HTMLButtonElement>(null);
   const barButtonRef = useRef<HTMLButtonElement>(null); // While not contacts
@@ -167,11 +136,7 @@ const Chat = () => {
   const isUnblockingRef = useRef(false); // Started in this tab
   const chatUserIdRef = useRef(chatUser?.id);
   chatUserIdRef.current = chatUser?.id;
-  // Scroll handling
-  const isNearBottomRef = useRef(true);
   const isLoadingOlderRef = useRef(false); // Scroll events outpace re-renders
-  const lastShownRef = useRef<{ id?: string; saved?: Message }>({});
-  const keepDistanceFromBottomRef = useRef<number | null>(null);
   const typingTimeoutRef = useRef<NodeJS.Timeout>();
   const listenersSetupRef = useRef(false);
   const chatRoomJoinedRef = useRef(false);
@@ -195,20 +160,13 @@ const Chat = () => {
     setPartnerProfile({});
 
     // Start empty when switching to another person, who has their own draft
-    const { drafts } = draftRef.current;
-    const previousId = shownUserIdRef.current;
-    if (previousId) {
-      drafts[previousId] = isEditing ? draftRef.current.text : newMessage;
-    }
     shownUserIdRef.current = chatUser.id;
-    setNewMessage(drafts[chatUser.id] ?? "");
+    setNewMessage(getDraft(chatUser.id));
     setTarget(null);
     setDeleting(null);
     setMessages([]);
     setHasOlder(false);
-    setHasUnseen(false);
-    lastShownRef.current = {};
-    isNearBottomRef.current = true;
+    setListKey((prev) => prev + 1);
 
     // Load chat history when component mounts
     loadChatHistory(user.id, chatUser.id);
@@ -219,6 +177,13 @@ const Chat = () => {
       chatRoomJoinedRef.current = false;
     };
   }, [chatUser, location.search, navigate]);
+
+  // Must come after the effect above, which changes whose draft this is
+  useEffect(() => {
+    if (shownUserIdRef.current && !isEditing) {
+      setDraft(shownUserIdRef.current, newMessage);
+    }
+  }, [newMessage, isEditing]);
 
   // The list of users only has contacts, without the ones the user blocked. There
   // can be an old chat with others, and a message that was not sent can be to
@@ -235,10 +200,15 @@ const Chat = () => {
   // Links such as /chat?user=<id>, used by notifications
   const openRequestedChat = async () => {
     const userId = new URLSearchParams(location.search).get("user");
+    // The user may have moved on in the meantime
+    const isStillHere = () =>
+      window.location.pathname === "/chat" &&
+      window.location.search === location.search;
     try {
       const users = userId ? await authService.getUsers() : [];
       const user =
         users.find((u) => u.id === userId) ?? (await findOther(userId));
+      if (!isStillHere()) return;
       if (user) {
         navigate(`/chat?user=${user.id}`, {
           replace: true,
@@ -249,8 +219,7 @@ const Chat = () => {
     } catch (error) {
       console.error("Error opening chat:", error);
     }
-    // Keep a newer page if the user has moved on in the meantime
-    if (window.location.pathname === "/chat") navigate("/dashboard");
+    if (isStillHere()) navigate("/dashboard");
   };
 
   // The status passed along when the chat was opened may be old: after a reload,
@@ -356,68 +325,6 @@ const Chat = () => {
     }
   }, [socket, isConnected, currentUser, chatUser]);
 
-  const scrollToBottom = () => {
-    const viewport = viewportRef.current;
-    if (viewport) viewport.scrollTop = viewport.scrollHeight;
-    isNearBottomRef.current = true;
-    setHasUnseen(false);
-  };
-
-  useLayoutEffect(() => {
-    if (isLoadingHistory) return;
-
-    // Older messages were added above: keep what the user is reading in place
-    const viewport = viewportRef.current;
-    const distance = keepDistanceFromBottomRef.current;
-    if (viewport && distance !== null) {
-      viewport.scrollTop = viewport.scrollHeight - distance;
-      keepDistanceFromBottomRef.current = null;
-      return;
-    }
-
-    // The newest saved message may be above some that are not sent yet
-    const last = messages[messages.length - 1];
-    const lastSaved = savedMessages[savedMessages.length - 1];
-    const before = lastShownRef.current;
-    lastShownRef.current = { id: last?.id, saved: lastSaved };
-    const isNew = !!last && last.id !== before.id;
-    if (!isNew && lastSaved?.id === before.saved?.id) return;
-
-    // Do not pull the user away from older messages they are reading
-    if (isNearBottomRef.current || (isNew && last.delivery === "sending")) {
-      scrollToBottom();
-    } else if (
-      lastSaved?.senderId === chatUser?.id &&
-      lastSaved.id !== before.saved?.id &&
-      // Not if the last one was deleted
-      lastSaved.timestamp >= (before.saved?.timestamp ?? "")
-    ) {
-      setHasUnseen(true);
-    }
-  }, [messages, isLoadingHistory]);
-
-  // Stay at the bottom when a photo loads, a message is edited, or the box to
-  // write in grows
-  useEffect(() => {
-    const viewport = viewportRef.current;
-    if (!viewport || !contentRef.current) return;
-    const observer = new ResizeObserver(() => {
-      if (isNearBottomRef.current) viewport.scrollTop = viewport.scrollHeight;
-    });
-    observer.observe(viewport);
-    observer.observe(contentRef.current);
-    return () => observer.disconnect();
-  }, [chatUser]);
-
-  const handleScroll = (event: React.UIEvent<HTMLElement>) => {
-    const viewport = event.currentTarget;
-    const distance =
-      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
-    isNearBottomRef.current = distance < 100;
-    if (isNearBottomRef.current) setHasUnseen(false);
-    if (viewport.scrollTop < 100 && hasOlder) loadOlderMessages();
-  };
-
   const loadChatHistory = async (userId: string, partnerId: string) => {
     try {
       setIsLoadingHistory(true);
@@ -491,11 +398,7 @@ const Chat = () => {
       const older = await fetchBefore(oldest.id, PAGE_SIZE);
       if (chatUserIdRef.current !== partnerId) return;
 
-      const viewport = viewportRef.current;
-      if (viewport && older.length > 0) {
-        keepDistanceFromBottomRef.current =
-          viewport.scrollHeight - viewport.scrollTop;
-      }
+      if (older.length > 0) listRef.current?.keepPosition();
       setMessages((prev) => mergeMessages(prev, older));
       setHasOlder(older.length >= PAGE_SIZE);
     } catch (error) {
@@ -527,9 +430,6 @@ const Chat = () => {
   const couldWriteRef = useRef(true);
   useEffect(() => {
     if (!canWrite) {
-      setShowImageUpload(false);
-      setShowVoiceRecorder(false);
-      setShowGifs(false);
       setReactingTo(null);
       setPartnerTyping(false);
       // The text box had the focus and is gone
@@ -748,9 +648,7 @@ const Chat = () => {
   };
 
   // Shown right away, and sent as soon as there is a connection
-  const sendNew = (
-    message: Pick<OutboxMessage, "content" | "type"> & Partial<OutboxMessage>,
-  ) => {
+  const sendNew = (message: MessageDraft) => {
     if (!currentUser || !chatUser) return;
     const clientId = createId();
     outbox.add({
@@ -774,21 +672,9 @@ const Chat = () => {
     if (target?.action === "reply") setTarget(null);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    // Enter also confirms a suggestion when typing e.g. Japanese
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-      sendMessage(e);
-    } else if (e.key === "Escape" && target) {
-      e.preventDefault();
-      leaveTarget();
-    }
-  };
-
-  const sendMessage = (e: React.SyntheticEvent) => {
-    e.preventDefault();
+  const sendMessage = () => {
     const content = newMessage.trim();
     if (!content) return;
-    inputRef.current?.focus(); // The button may be gone
     if (isEditing) {
       saveEdit(targetMessage!, content);
       return;
@@ -799,46 +685,12 @@ const Chat = () => {
     stopTyping();
   };
 
-  const sendImage = (photo: File, caption?: string) =>
-    sendNew({
-      content: caption || "Photo",
-      type: "image",
-      upload: photo,
-      caption,
-    });
-
-  const sendGif = (gif: Gif) =>
-    sendNew({ content: "GIF", type: "gif", ...gif });
-
-  const sendVoiceMessage = (recording: Blob, duration: number) => {
-    sendNew({
-      content: `Voice message (${formatDuration(duration)})`,
-      type: "voice",
-      upload: recording,
-      duration,
-    });
-    setShowVoiceRecorder(false);
-  };
-
-  const addEmoji = (emoji: string) => {
-    setNewMessage((prev) => prev + emoji);
-    inputRef.current?.focus();
-  };
-
-  // Grow with the text, up to the limit set in the styles
-  useLayoutEffect(() => {
-    const input = inputRef.current;
-    if (!input) return;
-    input.style.height = "auto";
-    input.style.height = `${input.scrollHeight}px`;
-  }, [newMessage, canWrite]);
-
-  const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setNewMessage(e.target.value);
+  const handleInputChange = (text: string) => {
+    setNewMessage(text);
 
     // Handle typing indicator
     if (
-      e.target.value &&
+      text &&
       !isEditing &&
       !isTyping &&
       socket &&
@@ -938,187 +790,59 @@ const Chat = () => {
   const isOwn = (message: Message) => message.senderId === currentUser?.id;
 
   const renderMessage = (message: Message, index: number) => {
-    const previous = messages[index - 1];
-    const next = messages[index + 1];
-    const startsDay =
-      !previous || dayOf(previous.timestamp) !== dayOf(message.timestamp);
-    const startsGroup = startsDay || !isSameGroup(previous, message);
-    const endsGroup =
-      !next ||
-      dayOf(next.timestamp) !== dayOf(message.timestamp) ||
-      !isSameGroup(message, next);
     const own = isOwn(message);
     const reactions = reactionsOf(message);
-    const hasPicture =
-      !message.isDeleted &&
-      (message.type === "image" || message.type === "gif");
-    const pictureInfo = (
-      <MessageInfo
-        message={message}
-        isOwn={own}
-        isOnPicture
-        className="absolute bottom-2.5 right-2.5"
-      />
-    );
-    // After the text: on its last line if there is room, else below it
-    const info = (
-      <MessageInfo
-        message={message}
-        isOwn={own}
-        className="float-right -mb-1 ml-3 mt-1.5 not-italic"
-      />
-    );
-    const menu = !message.delivery && (
-      <MessageMenu
-        message={message}
-        isOwn={own}
-        canWrite={canWrite}
-        ownReaction={reactions.own}
-        onReact={(emoji) => react(message, emoji)}
-        onMoreReactions={() => setReactingTo(message)}
-        onReply={() => startReply(message)}
-        onEdit={() => startEdit(message)}
-        onDelete={() => setDeleting(message)}
-      />
-    );
-
+    const { replyTo } = message;
     return (
-      <li
+      <MessageRow
         key={message.clientId ?? message.id}
-        id={`message-${message.id}`}
-        tabIndex={-1}
-        className="outline-none"
-      >
-        {startsDay && (
-          <p className="flex justify-center pb-1 pt-5">
-            <span className="rounded-full bg-card px-3 py-1 text-xs font-medium text-muted-foreground shadow-sm">
-              {formatDay(message.timestamp)}
-            </span>
-          </p>
-        )}
-        <div
-          className={cn(
-            "flex flex-col",
-            own ? "items-end" : "items-start",
-            startsGroup ? "mt-3" : "mt-1",
-          )}
-        >
-          <div
-            className={cn(
-              "group flex w-full items-end gap-1",
-              own ? "justify-end" : "justify-start",
-            )}
-          >
-            {own && menu}
-            <div
-              className={cn(
-                "relative max-w-[85%] overflow-hidden rounded-2xl ring-highlight transition-shadow duration-500 sm:max-w-[min(70%,42rem)]",
-                message.id === highlightedId && "ring-2",
-                message.isDeleted
-                  ? "border bg-transparent text-muted-foreground"
-                  : own
-                    ? "bg-bubble text-bubble-foreground"
-                    : "bg-card text-card-foreground shadow-sm",
-                // The last bubble of a group points to its sender
-                endsGroup && (own ? "rounded-br-md" : "rounded-bl-md"),
-                hasPicture && "p-1",
-                message.delivery && "opacity-70",
-              )}
-            >
-              {message.replyTo && (
-                <div className={hasPicture ? "pb-1" : "p-1 pb-0"}>
-                  <MessageQuote
-                    quote={currentQuote(message.replyTo)}
-                    title={
-                      <>
-                        <span className="sr-only">Reply to </span>
-                        {nameOf(message.replyTo.senderId)}
-                      </>
-                    }
-                    isInBubble={own}
-                    onClick={
-                      savedMessages.some((m) => m.id === message.replyTo?.id)
-                        ? () => goToMessage(message.replyTo!.id)
-                        : undefined
-                    }
-                  />
-                </div>
-              )}
-              {message.isDeleted ? (
-                <p className="flow-root px-3.5 py-2 text-sm italic">
-                  Message deleted
-                  {info}
-                </p>
-              ) : message.type === "image" ? (
-                <ChatImage
-                  imageUrl={message.imageUrl || message.content}
-                  caption={message.caption}
-                  info={info}
-                  pictureInfo={pictureInfo}
-                />
-              ) : message.type === "gif" && message.gifUrl ? (
-                <ChatGif
-                  url={message.gifUrl}
-                  width={message.width}
-                  height={message.height}
-                  info={info}
-                  pictureInfo={pictureInfo}
-                />
-              ) : message.type === "voice" ? (
-                <VoiceMessage
-                  audioUrl={message.audioUrl || message.content}
-                  duration={message.duration || 0}
-                  info={<MessageInfo message={message} isOwn={own} />}
-                />
-              ) : (
-                <p className="flow-root whitespace-pre-wrap break-words px-3.5 py-2 text-[0.9375rem] leading-snug">
-                  {message.content}
-                  {info}
-                </p>
-              )}
-            </div>
-            {!own && menu}
-          </div>
-
-          {!message.isDeleted && (
-            <MessageReactions
-              {...reactions}
-              partnerName={partner.username}
-              disabled={!canWrite}
-              onReact={(emoji) => react(message, emoji)}
+        message={message}
+        previous={messages[index - 1]}
+        next={messages[index + 1]}
+        isOwn={own}
+        isHighlighted={message.id === highlightedId}
+        onButtonGone={() => inputRef.current?.focus()}
+        menu={
+          <MessageMenu
+            message={message}
+            isOwn={own}
+            canWrite={canWrite}
+            ownReaction={reactions.own}
+            onReact={(emoji) => react(message, emoji)}
+            onMoreReactions={() => setReactingTo(message)}
+            onReply={() => startReply(message)}
+            onEdit={() => startEdit(message)}
+            onDelete={() => setDeleting(message)}
+          />
+        }
+        quote={
+          replyTo && (
+            <MessageQuote
+              quote={currentQuote(replyTo)}
+              title={
+                <>
+                  <span className="sr-only">Reply to </span>
+                  {nameOf(replyTo.senderId)}
+                </>
+              }
+              isInBubble={own}
+              onClick={
+                savedMessages.some((m) => m.id === replyTo.id)
+                  ? () => goToMessage(replyTo.id)
+                  : undefined
+              }
             />
-          )}
-
-          {message.delivery === "failed" && (
-            <div
-              role="alert"
-              className="mt-1 flex flex-wrap items-center justify-end gap-x-3 px-1 text-xs text-destructive"
-            >
-              <span>Not sent. {message.error}</span>
-              <button
-                type="button"
-                className="font-semibold underline underline-offset-2"
-                onClick={() => {
-                  outbox.retry(message.clientId!);
-                  inputRef.current?.focus(); // This button is gone
-                }}
-              >
-                Retry
-              </button>
-              <button
-                type="button"
-                className="font-semibold underline underline-offset-2"
-                onClick={() => {
-                  outbox.remove(message.clientId!);
-                  inputRef.current?.focus();
-                }}
-              >
-                Delete
-              </button>
-            </div>
-          )}
-        </div>
-      </li>
+          )
+        }
+        reactions={
+          <MessageReactions
+            {...reactions}
+            partnerName={partner.username}
+            disabled={!canWrite}
+            onReact={(emoji) => react(message, emoji)}
+          />
+        }
+      />
     );
   };
 
@@ -1178,58 +902,19 @@ const Chat = () => {
         </div>
       </header>
 
-      <div className="relative min-h-0 flex-1 bg-canvas">
-        <div
-          ref={viewportRef}
-          onScroll={handleScroll}
-          className="h-full overflow-y-auto px-4 pb-4 [overflow-anchor:none]"
-        >
-          <div ref={contentRef}>
-            {isLoadingHistory && messages.length === 0 ? (
-              <p
-                role="status"
-                className="py-16 text-center text-sm text-muted-foreground"
-              >
-                Loading messages...
-              </p>
-            ) : messages.length === 0 ? (
-              <EmptyState
-                icon={MessageSquare}
-                title="No messages yet"
-                description={
-                  canWrite ? `Say hello to ${partner.username}.` : undefined
-                }
-              />
-            ) : (
-              <>
-                {hasOlder && (
-                  <div className="flex justify-center pt-4">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={loadOlderMessages}
-                      disabled={isLoadingOlder}
-                    >
-                      {isLoadingOlder ? "Loading..." : "Load older messages"}
-                    </Button>
-                  </div>
-                )}
-                <ul>{messages.map(renderMessage)}</ul>
-              </>
-            )}
-          </div>
-        </div>
-        {hasUnseen && (
-          <Button
-            size="sm"
-            onClick={scrollToBottom}
-            className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full shadow-lg"
-          >
-            <ArrowDown />
-            New messages
-          </Button>
-        )}
-      </div>
+      <MessageList
+        key={listKey}
+        ref={listRef}
+        messages={messages}
+        lastSaved={savedMessages[savedMessages.length - 1]}
+        ownId={currentUser?.id}
+        isLoading={isLoadingHistory}
+        hasOlder={hasOlder}
+        isLoadingOlder={isLoadingOlder}
+        onLoadOlder={loadOlderMessages}
+        emptyText={canWrite ? `Say hello to ${partner.username}.` : undefined}
+        renderMessage={renderMessage}
+      />
 
       {blocked ? (
         <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
@@ -1268,94 +953,27 @@ const Chat = () => {
           </Button>
         </div>
       ) : (
-        <form
+        <MessageComposer
+          key={chatUser.id} // An open photo must not go to someone else
+          ref={inputRef}
+          onCloseAutoFocus={focusInput}
+          label={isEditing ? "Edit message" : `Message ${partner.username}`}
+          value={newMessage}
+          onChange={handleInputChange}
           onSubmit={sendMessage}
-          className="shrink-0 bg-canvas px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1 sm:px-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))]"
-        >
-          <div className="rounded-3xl border bg-card p-1 shadow-sm transition-shadow has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-1 has-[textarea:focus-visible]:ring-ring">
-            {target && targetMessage && (
-              <div className="mb-1 flex items-center gap-1 p-1 pl-2">
-                <div className="min-w-0 flex-1">
-                  <MessageQuote
-                    quote={toQuote(targetMessage)}
-                    title={
-                      isEditing
-                        ? "Edit message"
-                        : `Reply to ${isOwn(targetMessage) ? "yourself" : partner.username}`
-                    }
-                  />
-                </div>
-                <IconButton
-                  label={isEditing ? "Cancel editing" : "Cancel reply"}
-                  onClick={() => {
-                    leaveTarget();
-                    inputRef.current?.focus();
-                  }}
-                  className="shrink-0 text-muted-foreground"
-                >
-                  <X />
-                </IconButton>
-              </div>
-            )}
-            <div className="flex items-end">
-              {!isEditing && (
-                <IconButton
-                  label="Send a photo"
-                  onClick={() => setShowImageUpload(true)}
-                  className="shrink-0 rounded-full text-muted-foreground"
-                >
-                  <ImagePlus />
-                </IconButton>
-              )}
-              {!isEditing && hasGifs && (
-                <IconButton
-                  label="Send a GIF"
-                  onClick={() => setShowGifs(true)}
-                  className={cn(
-                    "shrink-0 rounded-full text-xs font-bold text-muted-foreground",
-                    // More room for the text on phones
-                    newMessage && "hidden sm:inline-flex",
-                  )}
-                >
-                  GIF
-                </IconButton>
-              )}
-              <EmojiPicker onEmojiSelect={addEmoji} />
-              <Textarea
-                ref={inputRef}
-                rows={1}
-                value={newMessage}
-                onChange={handleInputChange}
-                onKeyDown={handleKeyDown}
-                aria-label={
-                  isEditing ? "Edit message" : `Message ${partner.username}`
-                }
-                placeholder="Message"
-                maxLength={MAX_MESSAGE_LENGTH}
-                className="max-h-36 min-h-10 flex-1 resize-none border-0 bg-transparent px-2 py-2.5 leading-5 focus-visible:ring-0 focus-visible:ring-offset-0"
-              />
-              {newMessage.trim() || isEditing ? (
-                <Button
-                  type="submit"
-                  size="icon"
-                  aria-label={isEditing ? "Save changes" : "Send"}
-                  disabled={!newMessage.trim()}
-                  className="shrink-0 rounded-full"
-                >
-                  {isEditing ? <Check /> : <SendHorizontal />}
-                </Button>
-              ) : (
-                <IconButton
-                  label="Record a voice message"
-                  onClick={() => setShowVoiceRecorder(true)}
-                  className="shrink-0 rounded-full text-muted-foreground"
-                >
-                  <Mic />
-                </IconButton>
-              )}
-            </div>
-          </div>
-        </form>
+          onSend={sendNew}
+          isEditing={isEditing}
+          target={
+            target &&
+            targetMessage && {
+              quote: toQuote(targetMessage),
+              title: isEditing
+                ? "Edit message"
+                : `Reply to ${isOwn(targetMessage) ? "yourself" : partner.username}`,
+              onCancel: leaveTarget,
+            }
+          }
+        />
       )}
 
       {personDialogs}
@@ -1368,27 +986,11 @@ const Chat = () => {
         onDeletedForMe={removeMessage}
         onCloseAutoFocus={focusInput} // The message's menu may be gone
       />
-      <ImageUpload
-        isOpen={showImageUpload}
-        onClose={() => setShowImageUpload(false)}
-        onImageSend={sendImage}
-      />
-      <GifPicker
-        isOpen={showGifs}
-        onClose={() => setShowGifs(false)}
-        onSelect={sendGif}
-        onCloseAutoFocus={focusInput}
-      />
       <ReactionPicker
         isOpen={!!reactingTo}
         onClose={() => setReactingTo(null)}
         onSelect={(emoji) => reactingTo && react(reactingTo, emoji)}
         onCloseAutoFocus={focusInput}
-      />
-      <VoiceRecorder
-        isOpen={showVoiceRecorder}
-        onClose={() => setShowVoiceRecorder(false)}
-        onVoiceSend={sendVoiceMessage}
       />
     </>
   );

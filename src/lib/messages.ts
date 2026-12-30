@@ -197,6 +197,13 @@ export const applyReceipt = (
       : m,
   );
 
+// Messages sent shortly after each other by the same person belong together
+const GROUP_GAP = 5 * 60 * 1000;
+export const belongTogether = (a: Message, b: Message) =>
+  a.senderId === b.senderId &&
+  !a.delivery === !b.delivery &&
+  new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime() < GROUP_GAP;
+
 const timeOf = ({ timestamp }: Message) => new Date(timestamp).getTime();
 
 // Applies the newest page of the conversation, e.g. after reconnecting. If its
