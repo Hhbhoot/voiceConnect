@@ -158,6 +158,37 @@ test("a message comes with the number of unread messages", async () => {
   carolSocket.disconnect();
 });
 
+test("groups notify everyone but the sender", async () => {
+  const phone = await addDevice(bob);
+  const own = await addDevice(alice);
+  const created = await request("/api/groups", {
+    token: alice.token,
+    body: { name: "Weekend", memberIds: [bob.user.id] },
+  });
+  const { id } = await created.json();
+  const added = await waitForPush(phone);
+  assert.equal(added.title, "Weekend");
+  assert.equal(added.body, "alice added you to this group");
+
+  await sendMessage("private");
+  await waitForPush(phone, 2);
+  await aliceSocket.timeout(3000).emitWithAck("send-group-message", {
+    groupId: id,
+    message: { content: "hello all", type: "text" },
+  });
+  const push = await waitForPush(phone, 3);
+  assert.equal(push.title, "Weekend");
+  assert.equal(push.body, "alice: hello all");
+  assert.equal(push.url, `/group?id=${id}`);
+  assert.equal(push.unreadCount, 2); // With the private one
+  await wait(200);
+  assert.equal(own.received.length, 0);
+  await request(`/api/push/subscriptions/${own.id}`, {
+    method: "DELETE",
+    token: alice.token,
+  });
+});
+
 test("a first reaction notifies the sender once", async () => {
   const phone = await addDevice(bob);
   const bobSocket = await connect(bob);
