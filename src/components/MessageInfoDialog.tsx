@@ -133,7 +133,9 @@ const MessageInfoDialog = ({
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader className="min-w-0">
-          <DialogTitle>Message info</DialogTitle>
+          <DialogTitle className="px-6 tight:leading-snug sm:pl-0">
+            Message info
+          </DialogTitle>
           <DialogDescription className="break-words">
             {shown && describeMessage(shown)}
           </DialogDescription>

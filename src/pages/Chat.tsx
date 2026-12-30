@@ -733,7 +733,7 @@ const Chat = () => {
 
   return (
     <>
-      <header className="flex h-16 shrink-0 items-center gap-2 border-b bg-card px-2 sm:gap-3 sm:px-4">
+      <header className="flex h-16 shrink-0 items-center gap-2 border-b bg-card px-2 tight:h-auto tight:min-h-16 tight:flex-wrap tight:gap-y-0 tight:py-1 sm:gap-3 sm:px-4">
         <IconButton
           label="Back to messages"
           onClick={() => navigate("/messages")}
@@ -742,7 +742,7 @@ const Chat = () => {
           <ArrowLeft />
         </IconButton>
         <UserAvatar user={partner} online={isOnline && canWrite} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 tight:basis-1/3">
           <div className="flex items-center gap-1.5">
             <h1 className="truncate font-semibold leading-tight">
               {partner.username}
@@ -761,7 +761,7 @@ const Chat = () => {
                     : "Offline"}
           </p>
         </div>
-        <div className="flex shrink-0 sm:gap-1">
+        <div className="flex shrink-0 tight:ml-auto sm:gap-1">
           {canWrite && (
             <>
               <IconButton

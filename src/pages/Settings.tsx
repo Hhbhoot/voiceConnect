@@ -22,6 +22,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/use-toast";
+import { cn } from "@/lib/utils";
 import { useBlocks } from "@/contexts/BlockContext";
 import { authService } from "@/services/auth";
 import { install, useInstallMethod } from "@/services/install";
@@ -57,7 +58,12 @@ interface RowProps {
 }
 
 const Row = ({ id, label, description, children }: RowProps) => (
-  <div className="flex items-center justify-between gap-6 p-4">
+  <div
+    className={cn(
+      "flex items-center justify-between gap-6 p-4",
+      !description && "tight:flex-wrap tight:gap-2",
+    )}
+  >
     <div className="min-w-0">
       <Label htmlFor={id} id={id && `${id}-label`} className="leading-normal">
         {label}
@@ -66,7 +72,7 @@ const Row = ({ id, label, description, children }: RowProps) => (
         <div className="text-sm text-muted-foreground">{description}</div>
       )}
     </div>
-    {children && <div className="shrink-0">{children}</div>}
+    {children && <div className="max-w-full shrink-0">{children}</div>}
   </div>
 );
 
@@ -322,7 +328,10 @@ const Settings = () => {
           <Section title="Appearance">
             <Row label="Theme">
               <Tabs value={theme} onValueChange={setTheme}>
-                <TabsList aria-label="Theme">
+                <TabsList
+                  aria-label="Theme"
+                  className="tight:h-auto tight:flex-wrap"
+                >
                   <TabsTrigger value="light">Light</TabsTrigger>
                   <TabsTrigger value="dark">Dark</TabsTrigger>
                   <TabsTrigger value="system">Auto</TabsTrigger>

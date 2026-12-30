@@ -145,7 +145,7 @@ const Dashboard = () => {
       <li
         key={user.id}
         className={cn(
-          "flex items-center gap-1 rounded-lg transition-colors",
+          "flex flex-wrap items-center justify-end gap-1 rounded-lg transition-colors",
           isSelected ? "bg-primary/10" : "hover:bg-accent",
           !isWide && "pr-1 sm:pr-2",
         )}
@@ -154,7 +154,7 @@ const Dashboard = () => {
           type="button"
           aria-current={isSelected ? "true" : undefined}
           onClick={() => (isWide ? setSelectedId(user.id) : openChat(user))}
-          className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="flex min-w-0 flex-1 basis-32 items-center gap-3 rounded-lg px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
           <UserAvatar user={user} online={user.isOnline} />
           <span className="min-w-0">

@@ -397,7 +397,9 @@ const GroupConversation = ({ group }: { group: Group }) => {
     <>
       <header className="flex h-16 shrink-0 items-center gap-2 border-b bg-card px-2 sm:gap-3 sm:px-4">
         <BackButton />
-        <GroupAvatar group={group} />
+        <span className="shrink-0 tight:hidden">
+          <GroupAvatar group={group} />
+        </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <h1 className="truncate font-semibold leading-tight">

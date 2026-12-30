@@ -76,7 +76,7 @@ const MessageMenu = ({
       >
         {canChange && (
           <>
-            <div role="group" aria-label="React" className="flex">
+            <div role="group" aria-label="React" className="flex flex-wrap">
               {QUICK_REACTIONS.map((emoji) => {
                 const isChosen = emoji === ownReaction;
                 return (

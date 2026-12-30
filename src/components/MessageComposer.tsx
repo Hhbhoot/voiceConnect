@@ -136,7 +136,8 @@ const MessageComposer = forwardRef<HTMLTextAreaElement, MessageComposerProps>(
                 </IconButton>
               </div>
             )}
-            <div className="flex items-end">
+            {/* The text goes below the buttons if there is no room for it */}
+            <div className="flex flex-wrap items-end">
               {!isEditing && (
                 <IconButton
                   label="Send a photo"
@@ -160,36 +161,38 @@ const MessageComposer = forwardRef<HTMLTextAreaElement, MessageComposerProps>(
                 </IconButton>
               )}
               <EmojiPicker onEmojiSelect={addEmoji} />
-              <Textarea
-                ref={inputRef}
-                rows={1}
-                value={value}
-                onChange={(event) => onChange(event.target.value)}
-                onKeyDown={handleKeyDown}
-                aria-label={label}
-                placeholder="Message"
-                maxLength={MAX_MESSAGE_LENGTH}
-                className="max-h-36 min-h-10 flex-1 resize-none border-0 bg-transparent px-2 py-2.5 leading-5 focus-visible:ring-0 focus-visible:ring-offset-0"
-              />
-              {value.trim() || isEditing ? (
-                <Button
-                  type="submit"
-                  size="icon"
-                  aria-label={isEditing ? "Save changes" : "Send"}
-                  disabled={!value.trim()}
-                  className="shrink-0 rounded-full"
-                >
-                  {isEditing ? <Check /> : <SendHorizontal />}
-                </Button>
-              ) : (
-                <IconButton
-                  label="Record a voice message"
-                  onClick={() => setShowVoiceRecorder(true)}
-                  className="shrink-0 rounded-full text-muted-foreground"
-                >
-                  <Mic />
-                </IconButton>
-              )}
+              <div className="flex min-w-0 flex-1 basis-40 items-end">
+                <Textarea
+                  ref={inputRef}
+                  rows={1}
+                  value={value}
+                  onChange={(event) => onChange(event.target.value)}
+                  onKeyDown={handleKeyDown}
+                  aria-label={label}
+                  placeholder="Message"
+                  maxLength={MAX_MESSAGE_LENGTH}
+                  className="max-h-36 min-h-10 min-w-0 flex-1 resize-none border-0 bg-transparent px-2 py-2.5 leading-5 focus-visible:ring-0 focus-visible:ring-offset-0"
+                />
+                {value.trim() || isEditing ? (
+                  <Button
+                    type="submit"
+                    size="icon"
+                    aria-label={isEditing ? "Save changes" : "Send"}
+                    disabled={!value.trim()}
+                    className="shrink-0 rounded-full"
+                  >
+                    {isEditing ? <Check /> : <SendHorizontal />}
+                  </Button>
+                ) : (
+                  <IconButton
+                    label="Record a voice message"
+                    onClick={() => setShowVoiceRecorder(true)}
+                    className="shrink-0 rounded-full text-muted-foreground"
+                  >
+                    <Mic />
+                  </IconButton>
+                )}
+              </div>
             </div>
           </div>
         </form>
