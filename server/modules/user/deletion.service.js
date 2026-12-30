@@ -1,6 +1,10 @@
 import Block from "../block/block.model.js";
 import Contact from "../contact/contact.model.js";
-import { eraseEmptyGroups, leaveAllGroups } from "../group/group.service.js";
+import {
+  eraseEmptyGroups,
+  eraseUnusedPhotos,
+  leaveAllGroups,
+} from "../group/group.service.js";
 import GroupMessage from "../group/groupMessage.model.js";
 import Message from "../chat/message.model.js";
 import PushSubscription from "../push/push.model.js";
@@ -95,6 +99,9 @@ const sweep = async (filter) => {
     await User.deleteMany({ _id: { $in: deletions.map(({ user }) => user) } });
     for (const deletion of deletions) await eraseInBackground(deletion);
     await eraseEmptyGroups(); // Those that could not be erased at once
+    // Newer ones may be about to be used
+    const settled = new Date(Date.now() - settleTime());
+    await eraseUnusedPhotos({ notedAt: { $lt: settled } });
   } catch (error) {
     console.error("Deleted accounts could not be checked:", error);
   }

@@ -127,7 +127,7 @@ export default (io, socket) => {
           userId,
           async () => ({
             type: "group",
-            title: group.name,
+            title: current.name,
             body: `${sender.username}: ${shorten(saved.content)}`,
             tag: `group-${group.id}`,
             url: `/group?id=${group.id}`,

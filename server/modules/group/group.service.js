@@ -3,12 +3,14 @@ import Message, { QUOTE_LENGTH } from "../chat/message.model.js";
 import { visibleReactions } from "../chat/reactions.js";
 import {
   deleteChatFile,
+  deleteImage,
   isHopeless,
   isUploadAvailable,
 } from "../../service/cloudinary.service.js";
 import User from "../user/user.model.js";
 import Group, { MAX_MEMBERS } from "./group.model.js";
 import GroupMessage, { canSee } from "./groupMessage.model.js";
+import GroupPhoto from "./groupPhoto.model.js";
 
 // The start of the message a reply refers to, as this member may see it
 const toQuote = (original, member) => {
@@ -89,6 +91,7 @@ export const describeGroups = async (groups, userId) => {
       return {
         id: group.id,
         name: group.name,
+        avatar: group.avatar,
         createdAt: group.createdAt,
         createdBy: String(group.createdBy),
         members: group.members
@@ -200,12 +203,55 @@ export const eraseFile = async (message) => {
   }
 };
 
+// Call this before a photo may become unused, so that it is not forgotten
+export const notePhotos = async (publicIds) => {
+  const notes = publicIds.filter(Boolean).map((publicId) => ({
+    updateOne: {
+      filter: { publicId },
+      update: { $set: { notedAt: new Date() } },
+      upsert: true,
+    },
+  }));
+  if (notes.length > 0) await GroupPhoto.bulkWrite(notes);
+};
+
+// Deletes the noted photos that no group uses. Safe to repeat. What fails is
+// tried again by the sweeps in user/deletion.service.js.
+export const eraseUnusedPhotos = async (filter) => {
+  if (!isUploadAvailable()) return;
+  for (const { _id, publicId, notedAt } of await GroupPhoto.find(filter)) {
+    try {
+      if (!(await Group.exists({ avatarPublicId: publicId }))) {
+        await deletePhoto(publicId);
+      }
+      // Unless it was noted again since
+      await GroupPhoto.deleteOne({ _id, notedAt });
+    } catch (error) {
+      // Never log the whole error: Cloudinary adds our key and secret to it
+      console.error(
+        "A group photo could not be deleted yet:",
+        error.message ?? error.error?.message,
+      );
+    }
+  }
+};
+
+const deletePhoto = async (publicId) => {
+  try {
+    await deleteImage(publicId);
+  } catch (error) {
+    if (!isHopeless(error)) throw error;
+  }
+};
+
 // Erases the groups everyone left, with their photos and recordings. Safe to
 // repeat. What fails is tried again by the sweeps in user/deletion.service.js.
 export const eraseEmptyGroups = async () => {
-  for (const { _id } of await Group.find({ isEmpty: true }, "_id")) {
+  const groups = await Group.find({ isEmpty: true }, "+avatarPublicId");
+  for (const { _id, avatarPublicId } of groups) {
     try {
       if (isUploadAvailable()) {
+        if (avatarPublicId) await deletePhoto(avatarPublicId);
         const messages = GroupMessage.find(
           {
             group: _id,
