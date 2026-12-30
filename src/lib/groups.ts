@@ -1,4 +1,5 @@
 import type { Group } from "@/services/groups";
+import { joinNames } from "./format";
 import type { Message } from "./messages";
 
 const timeOf = (timestamp: string) => new Date(timestamp).getTime();
@@ -25,6 +26,26 @@ export const addToGroup = (
     };
   });
 
+// The latest message of a group was edited, or deleted for everyone
+export const changeInGroup = (groups: Group[], message: Message): Group[] =>
+  groups.map((group) =>
+    group.lastMessage?.id === message.id
+      ? { ...group, lastMessage: message }
+      : group,
+  );
+
+export const describeRefused = (
+  ids: string[],
+  contacts: { id: string; username: string }[] = [],
+) => {
+  const names = contacts
+    .filter((person) => ids.includes(person.id))
+    .map((person) => person.username);
+  return names.length > 0
+    ? `You cannot add ${names.join(", ")} to a group.`
+    : "Some of these people cannot be added to a group.";
+};
+
 export const renameMember = (
   groups: Group[],
   person: { id: string; username: string; avatar: string },
@@ -47,8 +68,5 @@ export const listMembers = ({ members }: Group, ownId?: string) => {
   const names = members
     .filter((member) => member.id !== ownId)
     .map((member) => member.username);
-  const all = ["You", ...names];
-  return all.length === 1
-    ? "Only you"
-    : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}`;
+  return names.length === 0 ? "Only you" : joinNames(["You", ...names]);
 };

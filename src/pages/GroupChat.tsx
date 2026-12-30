@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ArrowLeft, Info, Users } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
+import DeleteMessageDialog from "@/components/DeleteMessageDialog";
 import EmptyState from "@/components/EmptyState";
 import GroupAvatar from "@/components/GroupAvatar";
 import GroupInfoDialog from "@/components/GroupInfoDialog";
@@ -9,27 +10,43 @@ import IconButton from "@/components/IconButton";
 import MessageComposer, {
   type MessageDraft,
 } from "@/components/MessageComposer";
+import MessageInfoDialog from "@/components/MessageInfoDialog";
 import MessageList, { type MessageListHandle } from "@/components/MessageList";
+import MessageMenu from "@/components/MessageMenu";
+import MessageQuote from "@/components/MessageQuote";
+import MessageReactions from "@/components/MessageReactions";
 import MessageRow from "@/components/MessageRow";
+import ReactionPicker from "@/components/ReactionPicker";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/use-toast";
 import { useGroups, useOpenGroupId } from "@/contexts/GroupContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { useMessageActions } from "@/hooks/use-message-actions";
 import { useOutbox } from "@/hooks/use-outbox";
 import { getDraft, setDraft } from "@/lib/drafts";
 import { listMembers } from "@/lib/groups";
 import {
   PAGE_SIZE,
+  applyChange,
   applyLatestPage,
+  applyReaction,
   fromGroup,
   mergeMessages,
   refreshPage,
+  toQuote,
   withUnsent,
+  withoutMessage,
+  withoutPerson,
   type Message,
+  type ReactionEvent,
 } from "@/lib/messages";
 import { createId } from "@/lib/utils";
-import { groupService, type Group } from "@/services/groups";
+import {
+  groupMessageService,
+  groupService,
+  type Group,
+} from "@/services/groups";
 import { outbox } from "@/services/outbox";
 
 const REFRESH_PAGE_SIZE = 100; // The most the server sends at once
@@ -49,6 +66,8 @@ const BackButton = () => {
 
 const GroupConversation = ({ group }: { group: Group }) => {
   const { state } = useLocation();
+  const navigate = useNavigate();
+  const { drop } = useGroups();
   const { toast } = useToast();
   const { socket, isConnected } = useSocket();
   const currentUser = useCurrentUser();
@@ -76,6 +95,10 @@ const GroupConversation = ({ group }: { group: Group }) => {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const infoButtonRef = useRef<HTMLButtonElement>(null);
   const isOpenRef = useRef(true);
+  const [deleting, setDeleting] = useState<Message | null>(null);
+  const [reactingTo, setReactingTo] = useState<Message | null>(null);
+  const [infoId, setInfoId] = useState<string | null>(null);
+  const service = useMemo(() => groupMessageService(group.id), [group.id]);
   const lastSaved = savedMessages[savedMessages.length - 1];
 
   useEffect(() => {
@@ -86,10 +109,34 @@ const GroupConversation = ({ group }: { group: Group }) => {
     };
   }, []);
 
-  const write = (text: string) => {
-    setNewMessage(text);
-    setDraft(group.id, text);
+  const handleChanged = (message: Message) => {
+    if (message.groupId !== group.id) return;
+    setMessages((prev) => applyChange(prev, message));
+    actions.noteChanged(message);
   };
+
+  const removeMessage = (messageId: string) => {
+    setMessages((prev) => withoutMessage(prev, messageId));
+    actions.noteRemoved(messageId);
+  };
+
+  const actions = useMessageActions({
+    chatId: group.id,
+    ownId: currentUser?.id,
+    messages: savedMessages,
+    canWrite: true,
+    text: newMessage,
+    setText: setNewMessage,
+    inputRef,
+    service,
+    onChanged: handleChanged,
+  });
+  const { isEditing } = actions;
+
+  // Not the text of a message that is being edited
+  useEffect(() => {
+    if (!isEditing) setDraft(group.id, newMessage);
+  }, [newMessage, isEditing]);
 
   // The newest messages: on opening the group and after every reconnect
   const load = async () => {
@@ -185,16 +232,27 @@ const GroupConversation = ({ group }: { group: Group }) => {
     const handleMessage = (data: Message & { groupId: string }) =>
       show(fromGroup(data));
     // Everything this person wrote was erased with their account
-    const handleChanged = ({ deletedUser }: { deletedUser?: string }) => {
-      if (!deletedUser) return;
-      setMessages((prev) => prev.filter((m) => m.senderId !== deletedUser));
+    const handlePeople = ({ deletedUser }: { deletedUser?: string }) => {
+      if (deletedUser) setMessages((prev) => withoutPerson(prev, deletedUser));
     };
+    const handleMessageChanged = (data: Message & { groupId: string }) =>
+      handleChanged(fromGroup(data));
+    const handleRemoved = ({ messageId }: { messageId: string }) =>
+      removeMessage(messageId);
+    const handleReaction = (event: ReactionEvent) =>
+      setMessages((prev) => applyReaction(prev, event));
     socket?.on("group-message", handleMessage);
-    socket?.on("groups-changed", handleChanged);
+    socket?.on("group-message-changed", handleMessageChanged);
+    socket?.on("group-message-removed", handleRemoved);
+    socket?.on("group-message-reaction", handleReaction);
+    socket?.on("groups-changed", handlePeople);
     return () => {
       stopListening();
       socket?.off("group-message", handleMessage);
-      socket?.off("groups-changed", handleChanged);
+      socket?.off("group-message-changed", handleMessageChanged);
+      socket?.off("group-message-removed", handleRemoved);
+      socket?.off("group-message-reaction", handleReaction);
+      socket?.off("groups-changed", handlePeople);
     };
   }, [socket, group.id]);
 
@@ -226,17 +284,47 @@ const GroupConversation = ({ group }: { group: Group }) => {
       recipientId: group.id,
       recipient: { id: group.id, username: group.name, avatar: "" },
       timestamp: new Date().toISOString(),
+      replyTo: actions.takeReply(),
       ...message,
     });
   };
 
   const sendText = () => {
-    send({ content: newMessage.trim(), type: "text" });
-    write("");
+    const content = newMessage.trim();
+    if (isEditing) {
+      actions.saveEdit(content);
+      return;
+    }
+    send({ content, type: "text" });
+    setNewMessage("");
   };
+
+  const focusInput = (event: Event) => {
+    event.preventDefault();
+    inputRef.current?.focus();
+  };
+
+  const leave = () => {
+    // Not if the user has opened something else meanwhile
+    const { pathname, search } = window.location;
+    const openId = new URLSearchParams(search).get("id");
+    if (pathname === "/group" && openId === group.id) {
+      navigate("/messages", { replace: true });
+    }
+    drop(group.id);
+  };
+
+  // People who left are not among the members
+  const nameOf = (userId?: string, name = "someone who left") =>
+    userId === currentUser?.id
+      ? "You"
+      : (group.members.find((m) => m.id === userId)?.username ?? name);
 
   const renderMessage = (message: Message, index: number) => {
     const isOwn = message.senderId === currentUser?.id;
+    const reactions = actions.reactionsOf(message);
+    const { replyTo } = message;
+    const quote = replyTo && actions.currentQuote(replyTo);
     return (
       <MessageRow
         key={message.clientId ?? message.id}
@@ -252,7 +340,53 @@ const GroupConversation = ({ group }: { group: Group }) => {
                 avatar: message.senderAvatar,
               })
         }
+        isHighlighted={message.id === actions.highlightedId}
         onButtonGone={() => inputRef.current?.focus()}
+        menu={
+          <MessageMenu
+            message={message}
+            isOwn={isOwn}
+            canWrite
+            ownReaction={reactions.find((r) => r.isOwn)?.emoji}
+            onReact={(emoji) => actions.react(message, emoji)}
+            onMoreReactions={() => setReactingTo(message)}
+            onReply={() => actions.startReply(message)}
+            onInfo={
+              isOwn || reactions.length > 0
+                ? () => setInfoId(message.id)
+                : undefined
+            }
+            onEdit={() => actions.startEdit(message)}
+            onDelete={() => setDeleting(message)}
+          />
+        }
+        quote={
+          quote && (
+            <MessageQuote
+              quote={quote}
+              title={
+                <>
+                  <span className="sr-only">Reply to </span>
+                  {nameOf(quote.senderId, quote.senderName)}
+                </>
+              }
+              isInBubble={isOwn}
+              onClick={
+                savedMessages.some((m) => m.id === quote.id)
+                  ? () => actions.goToMessage(quote.id)
+                  : undefined
+              }
+            />
+          )
+        }
+        reactions={
+          <MessageReactions
+            reactions={reactions}
+            nameOf={(userId) => nameOf(userId)}
+            isOnRight={isOwn}
+            onReact={(emoji) => actions.react(message, emoji)}
+          />
+        }
       />
     );
   };
@@ -294,21 +428,60 @@ const GroupConversation = ({ group }: { group: Group }) => {
 
       <MessageComposer
         ref={inputRef}
-        label={`Message ${group.name}`}
+        label={isEditing ? "Edit message" : `Message ${group.name}`}
         value={newMessage}
-        onChange={write}
+        onChange={setNewMessage}
         onSubmit={sendText}
         onSend={send}
+        isEditing={isEditing}
+        target={
+          actions.target && {
+            quote: toQuote(actions.target),
+            title: isEditing
+              ? "Edit message"
+              : `Reply to ${
+                  actions.target.senderId === currentUser?.id
+                    ? "yourself"
+                    : nameOf(actions.target.senderId, actions.target.senderName)
+                }`,
+            onCancel: actions.leaveTarget,
+          }
+        }
       />
 
       <GroupInfoDialog
         group={group}
         isOpen={showInfo}
         onOpenChange={setShowInfo}
+        onLeft={leave}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           infoButtonRef.current?.focus();
         }}
+      />
+      <DeleteMessageDialog
+        message={deleting}
+        isOwn={deleting?.senderId === currentUser?.id}
+        service={service}
+        onClose={() => setDeleting(null)}
+        onDeletedForEveryone={handleChanged}
+        onDeletedForMe={removeMessage}
+        onCloseAutoFocus={focusInput} // The message's menu may be gone
+      />
+      <ReactionPicker
+        isOpen={!!reactingTo}
+        onClose={() => setReactingTo(null)}
+        onSelect={(emoji) => reactingTo && actions.react(reactingTo, emoji)}
+        onCloseAutoFocus={focusInput}
+      />
+      <MessageInfoDialog
+        message={
+          savedMessages.find((m) => m.id === infoId && !m.isDeleted) ?? null
+        }
+        group={group}
+        ownId={currentUser?.id}
+        onClose={() => setInfoId(null)}
+        onCloseAutoFocus={focusInput}
       />
     </>
   );
