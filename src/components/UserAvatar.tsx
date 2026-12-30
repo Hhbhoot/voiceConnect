@@ -21,8 +21,8 @@ const COLORS = [
   "bg-orange-100 text-orange-900 dark:bg-orange-900 dark:text-orange-100",
 ];
 
-// The same person always gets the same colour
-const getColor = (name: string) => {
+// The same name always gets the same colour
+export const getColor = (name: string) => {
   let hash = 0;
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
   return COLORS[hash % COLORS.length];

@@ -1,5 +1,5 @@
 import { API_CONFIG } from "@/config/env";
-import type { Message } from "@/lib/messages";
+import { fromGroup, type Message } from "@/lib/messages";
 import {
   Outbox,
   RefusedError,
@@ -138,25 +138,28 @@ const upload = async (
 const send = async (message: OutboxMessage): Promise<Message | null> => {
   const socket = socketService.getSocket();
   if (!socket?.connected) throw new Error("No connection");
-  const reply = await socket.timeout(SEND_TIMEOUT).emitWithAck("send-message", {
-    recipientId: message.recipientId,
-    message: {
-      clientId: message.clientId,
-      senderId: message.senderId,
-      content: message.content,
-      type: message.type,
-      imageUrl: message.imageUrl,
-      publicId: message.publicId,
-      caption: message.caption,
-      audioUrl: message.audioUrl,
-      duration: message.duration,
-      gifUrl: message.gifUrl,
-      width: message.width,
-      height: message.height,
-      replyTo: message.replyTo?.id,
-    },
-  });
-  if (reply.ok) return reply.message;
+  const { groupId } = message;
+  const reply = await socket
+    .timeout(SEND_TIMEOUT)
+    .emitWithAck(groupId ? "send-group-message" : "send-message", {
+      ...(groupId ? { groupId } : { recipientId: message.recipientId }),
+      message: {
+        clientId: message.clientId,
+        senderId: message.senderId,
+        content: message.content,
+        type: message.type,
+        imageUrl: message.imageUrl,
+        publicId: message.publicId,
+        caption: message.caption,
+        audioUrl: message.audioUrl,
+        duration: message.duration,
+        gifUrl: message.gifUrl,
+        width: message.width,
+        height: message.height,
+        replyTo: message.replyTo?.id,
+      },
+    });
+  if (reply.ok) return groupId ? fromGroup(reply.message) : reply.message;
   throw reply.retry
     ? new ServerError(reply.error)
     : new RefusedError(reply.error);

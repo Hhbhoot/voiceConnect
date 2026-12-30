@@ -20,7 +20,7 @@ const PageHeader = ({
     )}
   >
     <div className="flex min-w-0 items-baseline gap-3">
-      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+      <h1 className="truncate text-xl font-semibold tracking-tight">{title}</h1>
       {description && (
         <p className="truncate text-sm text-muted-foreground">{description}</p>
       )}
