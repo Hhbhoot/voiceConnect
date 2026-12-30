@@ -21,7 +21,7 @@ import {
 const RING_MS = 1500;
 const vapid = generateVAPIDKeys();
 const devices = new Map(); // endpoint path -> device
-let pushService, alice, bob, aliceSocket;
+let pushService, alice, bob, carol, aliceSocket;
 
 const createDevice = (status = 201) => {
   const ecdh = createECDH("prime256v1");
@@ -103,6 +103,7 @@ before(async () => {
     NODE_OPTIONS: `--import ${new URL("./fakePushService.js", import.meta.url)}`,
   });
   alice = await (await signUp("alice")).json();
+  carol = await (await signUp("carol")).json();
   aliceSocket = await connect(alice);
 });
 
@@ -137,7 +138,6 @@ test("a message reaches every device when the app is closed", async () => {
 });
 
 test("a message comes with the number of unread messages", async () => {
-  const carol = await (await signUp(`carol${round}`)).json();
   await befriend(carol, bob);
   const carolSocket = await connect(carol);
   await carolSocket.timeout(3000).emitWithAck("send-message", {
@@ -187,6 +187,64 @@ test("groups notify everyone but the sender", async () => {
     method: "DELETE",
     token: alice.token,
   });
+});
+
+test("muted people and groups send nothing and do not count", async () => {
+  await befriend(carol, bob);
+  const carolSocket = await connect(carol);
+  const created = await request("/api/groups", {
+    token: alice.token,
+    body: { name: "Noisy", memberIds: [bob.user.id] },
+  });
+  const { id: groupId } = await created.json();
+  const setMuted = (id, method) =>
+    request(`/api/mutes/${id}`, { method, token: bob.token });
+  await setMuted(alice.user.id, "PUT");
+  await setMuted(groupId, "PUT");
+
+  const phone = await addDevice(bob);
+  const writeInGroup = () =>
+    aliceSocket.timeout(3000).emitWithAck("send-group-message", {
+      groupId,
+      message: { content: "in the group", type: "text" },
+    });
+  const writeAsCarol = () =>
+    carolSocket.timeout(3000).emitWithAck("send-message", {
+      recipientId: bob.user.id,
+      message: { content: "from carol", type: "text" },
+    });
+  await sendMessage("muted");
+  await writeInGroup();
+  // Reactions of muted people neither
+  const { message } = await (await connect(bob))
+    .timeout(3000)
+    .emitWithAck("send-message", {
+      recipientId: alice.user.id,
+      message: { content: "to alice", type: "text" },
+    });
+  await request(`/api/messages/${message.id}/reaction`, {
+    method: "PUT",
+    token: alice.token,
+    body: { emoji: "👍" },
+  });
+  await wait(200);
+  await writeAsCarol();
+  const push = await waitForPush(phone);
+  assert.equal(push.body, "from carol");
+  assert.equal(push.unreadCount, 1);
+
+  // Calls still ring
+  await callBob();
+  assert.equal((await waitForPush(phone, 2)).type, "call");
+  await hangUp();
+  const { length } = phone.received;
+
+  await setMuted(groupId, "DELETE");
+  await writeInGroup();
+  const next = await waitForPush(phone, length + 1);
+  assert.equal(next.body, "alice: in the group");
+  assert.equal(next.unreadCount, 3); // Both in the group, and Carol's
+  carolSocket.disconnect();
 });
 
 test("a first reaction in a group notifies the sender once", async () => {
@@ -426,11 +484,10 @@ test("only real push services are accepted", async () => {
 });
 
 test("a contact request and the answer to it notify", async () => {
-  const carol = await (await signUp(`carol${round}`)).json();
   const [bobPhone, carolPhone] = [await addDevice(bob), await addDevice(carol)];
   await befriend(carol, bob);
   const asked = await waitForPush(bobPhone);
-  assert.equal(asked.title, `carol${round}`);
+  assert.equal(asked.title, "carol");
   assert.equal(asked.body, "Wants to add you as a contact");
   assert.equal(asked.url, "/dashboard");
   assert.equal(asked.unreadCount, undefined);

@@ -59,6 +59,11 @@ const erase = async ({ _id, user, avatarPublicId, createdAt }) => {
     PushSubscription.deleteMany({ user }),
     Contact.deleteMany(either("requester", "recipient")),
     Block.deleteMany(either("blocker", "blocked")),
+    User.updateMany(
+      { muted: user },
+      { $pull: { muted: user } },
+      { timestamps: false },
+    ),
     leaveAllGroups(user).then(eraseEmptyGroups),
   ]);
 

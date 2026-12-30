@@ -47,6 +47,10 @@ const rename = (account, group, name) =>
   call(account, "PATCH", `/${group.id}`, { name });
 const leave = (account, group) =>
   call(account, "DELETE", `/${group.id}/members/${account.user.id}`);
+const mutes = async (account) =>
+  (await request("/api/mutes", { token: account.token })).json();
+const setMuted = (account, chatId, method = "PUT") =>
+  request(`/api/mutes/${chatId}`, { method, token: account.token });
 
 before(async () => {
   server = http.createServer(async (req, res) => {
@@ -275,4 +279,53 @@ test("the photo of a group everyone left is erased", async () => {
   }
   assert.equal(await database.collection("groups").countDocuments(filter), 0);
   assert.ok(data.avatar.includes(storage.deleted[0]));
+});
+
+test("people mute and unmute people and groups for themselves", async () => {
+  assert.deepEqual(await mutes(bob), []);
+  for (const chatId of [group.id, group.id, alice.user.id.toUpperCase()]) {
+    assert.equal((await setMuted(bob, chatId)).status, 200);
+  }
+  assert.deepEqual(await mutes(bob), [group.id, alice.user.id]);
+  assert.deepEqual(await mutes(alice), []);
+  await waitForEvent(bobSocket, "mutes-changed");
+  assert.deepEqual(events(carolSocket, "mutes-changed"), []);
+  // Nobody can find out
+  for (const account of [alice, bob]) {
+    for (const path of ["/api/groups", "/api/users", "/api/users/me"]) {
+      const response = await request(path, { token: account.token });
+      assert.ok(!/muted/i.test(await response.text()));
+    }
+  }
+
+  assert.equal((await setMuted(bob, group.id, "DELETE")).status, 200);
+  assert.equal((await setMuted(bob, group.id, "DELETE")).status, 200);
+  assert.deepEqual(await mutes(bob), [alice.user.id]);
+  await setMuted(bob, alice.user.id, "DELETE");
+
+  assert.equal((await setMuted(carol, group.id)).status, 404); // Not a member
+  assert.equal((await setMuted(bob, bob.user.id)).status, 404);
+  assert.equal((await setMuted(bob, "nonsense")).status, 400);
+  assert.equal((await request("/api/mutes")).status, 401);
+});
+
+test("someone who is added again starts unmuted", async () => {
+  await setMuted(bob, group.id);
+  await leave(bob, group);
+  await call(alice, "POST", `/${group.id}/members`, {
+    memberIds: [bob.user.id],
+  });
+  assert.deepEqual(await mutes(bob), []);
+});
+
+test("a deleted account is forgotten", async () => {
+  const gina = await (await signUp("gina1")).json();
+  await befriend(gina, bob);
+  await setMuted(bob, gina.user.id);
+  await request("/api/users/me/delete", {
+    token: gina.token,
+    body: { password: "secret12" },
+  });
+  for (let i = 0; i < 100 && (await mutes(bob)).length > 0; i++) await wait(20);
+  assert.deepEqual(await mutes(bob), []);
 });

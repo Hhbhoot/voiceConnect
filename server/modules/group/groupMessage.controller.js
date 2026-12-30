@@ -209,7 +209,7 @@ const setReaction = async (req, res, { message, group, member }, emoji) => {
         tag: `reaction-${group.id}-${userId}`,
         url: `/group?id=${group.id}`,
       },
-      { ttl: DAY, topic: `r-${userId}` },
+      { ttl: DAY, topic: `r-${userId}`, chatId: group.id },
     );
   }
 };

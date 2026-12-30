@@ -3,6 +3,7 @@ import Block from "../block/block.model.js";
 import Contact from "../contact/contact.model.js";
 import { notifyDevices } from "../push/push.service.js";
 import { isValidId } from "../shared/validate.js";
+import User from "../user/user.model.js";
 import { uploadAvatar } from "../../service/cloudinary.service.js";
 import Group, { MAX_MEMBERS } from "./group.model.js";
 import {
@@ -200,6 +201,12 @@ export const addMembers = handle(async (req, res) => {
       { new: true },
     );
     if (!changed) continue;
+    // Someone who is back starts like a new member
+    await User.updateMany(
+      { _id: { $in: added } },
+      { $pull: { muted: group._id } },
+      { timestamps: false },
+    );
     await respond(req, res, 200, changed);
     io.to(group.memberIds()).emit("groups-changed", {});
     tellAdded(io, changed, added, req.user.username);

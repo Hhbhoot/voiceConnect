@@ -147,9 +147,11 @@ groupSchema.statics.getActivity = async function (userId, groupIds) {
   return new Map(activity.map((entry) => [entry._id.toString(), entry]));
 };
 
-groupSchema.statics.getUnreadCount = async function (userId) {
+groupSchema.statics.getUnreadCount = async function (userId, exceptGroups) {
   const activity = await this.getActivity(userId);
-  return [...activity.values()].reduce((sum, g) => sum + g.unreadCount, 0);
+  return [...activity.values()]
+    .filter(({ _id }) => !exceptGroups.includes(_id.toString()))
+    .reduce((sum, { unreadCount }) => sum + unreadCount, 0);
 };
 
 export default mongoose.model("Group", groupSchema);

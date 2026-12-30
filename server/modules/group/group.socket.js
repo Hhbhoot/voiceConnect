@@ -133,7 +133,7 @@ export default (io, socket) => {
             url: `/group?id=${group.id}`,
             unreadCount: await countUnread(userId),
           }),
-          { ttl: 3 * DAY, topic: `g-${group.id}` },
+          { ttl: 3 * DAY, topic: `g-${group.id}`, chatId: group.id },
         );
       }
       await User.updateOne(
