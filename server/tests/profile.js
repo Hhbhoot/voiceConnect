@@ -15,7 +15,7 @@ import {
   waitForEvent,
 } from "./helpers.js";
 
-const cloudinary = { uploads: [], deleted: [], fail: 0 };
+const cloudinary = { uploads: [], deleted: [], fail: 0, failDelete: 0 };
 let fake, alice, bob;
 let count = 0;
 
@@ -63,6 +63,12 @@ before(async () => {
       );
     }
     if (req.url.endsWith("/image/destroy")) {
+      if (cloudinary.failDelete) {
+        const error = { message: "refused" };
+        return res
+          .writeHead(cloudinary.failDelete)
+          .end(JSON.stringify({ error }));
+      }
       cloudinary.deleted.push(
         body.match(/voiceconnect\/avatars\/photo\d+/)?.[0],
       );
@@ -79,6 +85,8 @@ before(async () => {
     CLOUDINARY_API_SECRET: "test-secret",
     FAKE_CLOUDINARY_URL: `http://127.0.0.1:${fake.address().port}`,
     NODE_OPTIONS: `--import ${new URL("./fakeCloudinary.js", import.meta.url)}`,
+    DELETION_SWEEP_MS: "300",
+    DELETION_SETTLE_MS: "300",
   });
   alice = await (await signUp("alice")).json();
   bob = await (await signUp("bobby")).json();
@@ -170,6 +178,43 @@ test("a profile photo can be set, replaced and removed", async () => {
   });
   assert.equal((await removed.json()).avatar, "");
   assert.equal((await listed(bob, alice.user.id)).avatar, "");
+});
+
+test("a photo that could not be deleted is deleted later", async () => {
+  const idOf = (photo) => photo.match(/voiceconnect\/avatars\/photo\d+/)[0];
+  const set = async () =>
+    idOf((await (await upload(bob, "jpeg data")).json()).avatar);
+  const first = await set();
+  cloudinary.failDelete = 500;
+  const second = await set();
+  const removed = await request("/api/users/me/avatar", {
+    token: bob.token,
+    method: "DELETE",
+  });
+  assert.equal(removed.status, 200);
+  const third = await set();
+  await wait(100);
+  cloudinary.failDelete = 0;
+  const isDone = () =>
+    [first, second].every((id) => cloudinary.deleted.includes(id));
+  for (let i = 0; i < 150 && !isDone(); i++) await wait(20);
+  assert.ok(isDone());
+  await wait(500);
+  assert.ok(!cloudinary.deleted.includes(third));
+  assert.equal(idOf((await profile(bob)).avatar), third);
+});
+
+test("of several photos at once, only the one in use is kept", async () => {
+  const before = count;
+  const answers = await Promise.all([1, 2, 3].map(() => upload(bob, "jpeg")));
+  assert.ok(answers.every(({ status }) => status === 200));
+  await wait(200);
+  const { avatar } = await profile(bob);
+  const stored = [1, 2, 3]
+    .map((n) => `voiceconnect/avatars/photo${before + n}`)
+    .filter((id) => !cloudinary.deleted.includes(id));
+  assert.equal(stored.length, 1);
+  assert.ok(avatar.endsWith(`${stored[0]}.jpg`));
 });
 
 test("only real photos are accepted, and failures are explained", async () => {

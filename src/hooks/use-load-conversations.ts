@@ -16,7 +16,10 @@ export const useLoadConversations = () => {
     if (!socket) return;
     const handleRead = (data: ReceiptEvent) => {
       if (data.userId !== authService.getCurrentUser()?.id) return;
-      if (data.hasNewer) return;
+      if (data.hasNewer) {
+        delete readAtRef.current[data.conversationId];
+        return;
+      }
       readAtRef.current[data.conversationId] = performance.now();
     };
     socket.on("messages-read", handleRead);

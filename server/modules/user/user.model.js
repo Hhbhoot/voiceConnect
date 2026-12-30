@@ -125,6 +125,7 @@ const userSchema = new mongoose.Schema(
 // Indexes for better query performance
 userSchema.index({ isOnline: 1 });
 userSchema.index({ lastSeen: -1 });
+userSchema.index({ avatarPublicId: 1 }, { sparse: true });
 userSchema.index({ muted: 1 }); // To forget deleted accounts
 userSchema.index({ "passwordReset.tokenHash": 1 }, { sparse: true });
 

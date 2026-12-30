@@ -3,14 +3,13 @@ import Message, { QUOTE_LENGTH } from "../chat/message.model.js";
 import { visibleReactions } from "../chat/reactions.js";
 import {
   deleteChatFile,
-  deleteImage,
   isHopeless,
   isUploadAvailable,
 } from "../../service/cloudinary.service.js";
+import { deletePhoto } from "../upload/unusedPhotos.service.js";
 import User from "../user/user.model.js";
 import Group, { MAX_MEMBERS } from "./group.model.js";
 import GroupMessage, { canSee } from "./groupMessage.model.js";
-import GroupPhoto from "./groupPhoto.model.js";
 
 // The start of the message a reply refers to, as this member may see it
 const toQuote = (original, member) => {
@@ -198,47 +197,6 @@ export const eraseFile = async (message) => {
   if (isUsedElsewhere) return;
   try {
     await deleteChatFile(message.sender, message);
-  } catch (error) {
-    if (!isHopeless(error)) throw error;
-  }
-};
-
-// Call this before a photo may become unused, so that it is not forgotten
-export const notePhotos = async (publicIds) => {
-  const notes = publicIds.filter(Boolean).map((publicId) => ({
-    updateOne: {
-      filter: { publicId },
-      update: { $set: { notedAt: new Date() } },
-      upsert: true,
-    },
-  }));
-  if (notes.length > 0) await GroupPhoto.bulkWrite(notes);
-};
-
-// Deletes the noted photos that no group uses. Safe to repeat. What fails is
-// tried again by the sweeps in user/deletion.service.js.
-export const eraseUnusedPhotos = async (filter) => {
-  if (!isUploadAvailable()) return;
-  for (const { _id, publicId, notedAt } of await GroupPhoto.find(filter)) {
-    try {
-      if (!(await Group.exists({ avatarPublicId: publicId }))) {
-        await deletePhoto(publicId);
-      }
-      // Unless it was noted again since
-      await GroupPhoto.deleteOne({ _id, notedAt });
-    } catch (error) {
-      // Never log the whole error: Cloudinary adds our key and secret to it
-      console.error(
-        "A group photo could not be deleted yet:",
-        error.message ?? error.error?.message,
-      );
-    }
-  }
-};
-
-const deletePhoto = async (publicId) => {
-  try {
-    await deleteImage(publicId);
   } catch (error) {
     if (!isHopeless(error)) throw error;
   }

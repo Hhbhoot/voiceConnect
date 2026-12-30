@@ -207,7 +207,7 @@ const until = async (isDone) => {
   for (let i = 0; i < 150 && !(await isDone()); i++) await wait(20);
   assert.ok(await isDone());
 };
-const countNotes = () => database.collection("groupphotos").countDocuments();
+const countNotes = () => database.collection("unusedphotos").countDocuments();
 const isStored = async (group) =>
   (await database
     .collection("groups")
@@ -247,7 +247,7 @@ test("a noted photo that is in use stays", async () => {
   await until(async () => (await countNotes()) === 0);
   // As if the database's answer to the change got lost
   await database
-    .collection("groupphotos")
+    .collection("unusedphotos")
     .insertOne({ publicId, notedAt: new Date(0) });
   await until(async () => (await countNotes()) === 0);
   assert.deepEqual(storage.deleted, []);

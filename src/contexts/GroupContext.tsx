@@ -234,6 +234,8 @@ export const GroupProvider: React.FC<{ children: React.ReactNode }> = ({
       setGroups((prev) =>
         prev.map((g) => (g.id === groupId ? { ...g, unreadCount } : g)),
       );
+      // It may be about a message on its way here, or miss one that just arrived
+      if (unreadCount > 0) reload();
     };
 
     const handleProfile = (person: Person) =>
