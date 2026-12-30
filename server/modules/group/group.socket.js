@@ -165,7 +165,13 @@ export default (io, socket) => {
         group: groupId,
       });
       if (!message) return;
-      if (!(await recordGroupRead(socket.userId, message))) return;
+      const senders = await recordGroupRead(socket.userId, message);
+      if (!senders) return;
+      if (senders.length > 0) {
+        io.to(senders).emit("group-messages-read", {
+          groupId: message.group.toString(),
+        });
+      }
       // Clears the unread count in the user's other tabs and devices
       const id = message.group.toString();
       const tellReader = async (isNeeded) => {
