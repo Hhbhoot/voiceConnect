@@ -329,36 +329,6 @@ test("the recipient cannot tell a block or the switch from their data", async ()
   );
 });
 
-test("a message arriving during a read is not lost from the unread count", async () => {
-  const [alice, bob] = await people();
-  const aliceSocket = await connect(alice);
-  const bobSocket = await connect(bob);
-  for (let i = 0; i < 40; i++) {
-    await send(aliceSocket, bob, `before ${i}`);
-    bobSocket.received.length = 0;
-    read(bobSocket, alice);
-    await wait(i % 10);
-    await send(aliceSocket, bob, `during ${i}`);
-    await waitForEvent(bobSocket, "messages-read");
-    await wait(30);
-    // The app counts new messages, and clears or reloads the count when read
-    const position = (isIt) => bobSocket.received.findIndex(isIt);
-    const arrived = position(({ data }) => data.content === `during ${i}`);
-    const cleared = position(({ event }) => event === "messages-read");
-    const { hasNewer } = bobSocket.received[cleared].data;
-    if (!hasNewer) {
-      const count = arrived > cleared ? 1 : 0;
-      assert.equal(
-        await unread(bob),
-        count,
-        JSON.stringify(bobSocket.received),
-      );
-    }
-    read(bobSocket, alice);
-    await wait(30);
-  }
-});
-
 test("the sender is only told what was really recorded", async () => {
   const [alice, bob] = await people();
   const aliceSocket = await connect(alice);

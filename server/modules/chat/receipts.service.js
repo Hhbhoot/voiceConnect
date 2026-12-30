@@ -120,10 +120,15 @@ export const recordRead = async (io, userId, senderId) => {
 
   // Clears the unread count in the user's own tabs and devices, or has them
   // load it again if there is something new
-  const hasNewer = Boolean(await Message.exists(unread));
-  io.to(userId).emit("messages-read", {
-    conversationId: senderId,
-    userId,
-    ...(hasNewer && { hasNewer }),
-  });
+  const tellReader = (hasNewer) =>
+    io.to(userId).emit("messages-read", {
+      conversationId: senderId,
+      userId,
+      ...(hasNewer && { hasNewer }),
+    });
+  const hasNewer = async () => Boolean(await Message.exists(unread));
+  const isKnown = await hasNewer();
+  tellReader(isKnown);
+  // Again, for a message they got just before their count was cleared
+  if (!isKnown && (await hasNewer())) tellReader(true);
 };

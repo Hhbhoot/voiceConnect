@@ -167,11 +167,21 @@ export default (io, socket) => {
       if (!message) return;
       if (!(await recordGroupRead(socket.userId, message))) return;
       // Clears the unread count in the user's other tabs and devices
-      const activity = await Group.getActivity(socket.userId, [message.group]);
-      io.to(socket.userId).emit("group-read", {
-        groupId: message.group.toString(),
-        unreadCount: activity.get(message.group.toString())?.unreadCount ?? 0,
-      });
+      const id = message.group.toString();
+      const tellReader = async (isNeeded) => {
+        const activity = await Group.getActivity(socket.userId, [
+          message.group,
+        ]);
+        const unreadCount = activity.get(id)?.unreadCount ?? 0;
+        if (isNeeded(unreadCount)) {
+          io.to(socket.userId).emit("group-read", { groupId: id, unreadCount });
+        }
+        return unreadCount;
+      };
+      const count = await tellReader(() => true);
+      // Again, for a message they got just before their count was cleared. The
+      // app loads any other count again.
+      if (count === 0) await tellReader((unreadCount) => unreadCount > 0);
     } catch (error) {
       console.error("Group read error:", error);
     }
