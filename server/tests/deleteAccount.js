@@ -314,5 +314,5 @@ test("a photo that is uploaded meanwhile is deleted too", async () => {
   await wait(100);
   assert.equal((await remove(alice)).status, 200);
   assert.equal((await upload).status, 500);
-  assert.ok(deletedFiles.join("\n").includes("avatars/new"));
+  await waitUntil(() => deletedFiles.join("\n").includes("avatars/new"));
 });

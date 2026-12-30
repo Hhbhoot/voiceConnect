@@ -1,9 +1,9 @@
 import { ZodError } from "zod";
+import { changePhoto } from "../upload/unusedPhotos.service.js";
 import User from "./user.model.js";
 import { updateProfileSchema } from "./profile.schema.js";
 import { announceProfile } from "./profile.service.js";
 import {
-  deleteImage,
   isUploadAvailable,
   uploadAvatar,
 } from "../../service/cloudinary.service.js";
@@ -43,19 +43,18 @@ export const updateProfile = async (req, res) => {
   }
 };
 
-// The previous photo is removed from storage after the new one is saved
 const replaceAvatar = async (req, res, avatar, avatarPublicId) => {
-  const user = await User.findById(req.user._id).select("+avatarPublicId");
-  const previous = user.avatarPublicId;
-  user.avatar = avatar;
-  user.avatarPublicId = avatarPublicId;
-  await user.save();
-
-  if (previous) {
-    deleteImage(previous).catch((error) =>
-      console.error("Old photo could not be deleted:", error.message),
-    );
-  }
+  const { _id } = req.user;
+  await changePhoto(
+    User,
+    { _id },
+    avatarPublicId
+      ? { $set: { avatar, avatarPublicId } }
+      : { $set: { avatar }, $unset: { avatarPublicId: 1 } },
+    avatarPublicId,
+  );
+  const user = await User.findById(_id);
+  if (!user) throw new Error("The account was deleted meanwhile");
   announceProfile(req.app.get("io"), user);
   res.json(toProfile(user));
 };
@@ -70,15 +69,13 @@ export const setAvatar = async (req, res) => {
     if (!result?.secure_url || !result.public_id) {
       throw new Error("Cloudinary returned no photo address");
     }
-    try {
-      await replaceAvatar(req, res, result.secure_url, result.public_id);
-    } catch (error) {
-      // The account may have been deleted during the upload
-      await deleteImage(result.public_id);
-      throw error;
-    }
+    await replaceAvatar(req, res, result.secure_url, result.public_id);
   } catch (error) {
-    console.error("Profile photo error:", error.message);
+    // Never log the whole error: Cloudinary adds our key and secret to it
+    console.error(
+      "Profile photo error:",
+      error.message ?? error.error?.message,
+    );
     res.status(500).json({ error: "The photo could not be uploaded" });
   }
 };

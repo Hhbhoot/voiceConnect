@@ -1,20 +1,19 @@
 import Block from "../block/block.model.js";
 import Contact from "../contact/contact.model.js";
-import {
-  eraseEmptyGroups,
-  eraseUnusedPhotos,
-  leaveAllGroups,
-} from "../group/group.service.js";
+import { eraseEmptyGroups, leaveAllGroups } from "../group/group.service.js";
 import GroupMessage from "../group/groupMessage.model.js";
 import Message from "../chat/message.model.js";
 import PushSubscription from "../push/push.model.js";
 import {
   deleteChatFile,
   deleteChatFiles,
-  deleteImage,
   isHopeless,
   isUploadAvailable,
 } from "../../service/cloudinary.service.js";
+import {
+  deletePhoto,
+  eraseUnusedPhotos,
+} from "../upload/unusedPhotos.service.js";
 import Deletion from "./deletion.model.js";
 import User from "./user.model.js";
 
@@ -77,7 +76,7 @@ const erase = async ({ _id, user, avatarPublicId, createdAt }) => {
       ...either("sender", "recipient"),
       $nor: [receivedFiles],
     });
-    if (avatarPublicId) await deleteImage(avatarPublicId);
+    if (avatarPublicId) await deletePhoto(avatarPublicId);
     await deleteChatFiles(user);
     await eraseReceivedFiles(user, receivedFiles);
   } else {

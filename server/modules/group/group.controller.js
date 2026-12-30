@@ -3,6 +3,7 @@ import Block from "../block/block.model.js";
 import Contact from "../contact/contact.model.js";
 import { notifyDevices } from "../push/push.service.js";
 import { isValidId } from "../shared/validate.js";
+import { changePhoto } from "../upload/unusedPhotos.service.js";
 import User from "../user/user.model.js";
 import { uploadAvatar } from "../../service/cloudinary.service.js";
 import Group, { MAX_MEMBERS } from "./group.model.js";
@@ -14,8 +15,6 @@ import {
 import {
   describeGroups,
   eraseEmptyGroups,
-  eraseUnusedPhotos,
-  notePhotos,
   removeMember as takeOut,
   toGroupMessage,
 } from "./group.service.js";
@@ -215,13 +214,6 @@ export const addMembers = handle(async (req, res) => {
   res.status(409).json({ error: "The group just changed. Please try again." });
 }, CHANGE_FAILED);
 
-// Changes the name or photo, unless the user is no longer an admin. Resolves to
-// the group as it was before.
-const change = (req, group, update) =>
-  Group.findOneAndUpdate(adminOf(group._id, req.user._id), update, {
-    new: false,
-  }).select("+avatarPublicId");
-
 const respondChanged = async (req, res, group) => {
   const changed = await Group.findFor(req.user._id, group._id);
   // Removed in the same moment
@@ -235,7 +227,11 @@ export const renameGroup = handle(async (req, res) => {
   const group = await findGroup(req, res, { asAdmin: true });
   if (!group) return;
   if (group.name === name) return respond(req, res, 200, group);
-  if (!(await change(req, group, { $set: { name } }))) {
+  // Unless they were dismissed as admin meanwhile
+  const changed = await Group.updateOne(adminOf(group._id, req.user._id), {
+    $set: { name },
+  });
+  if (changed.matchedCount === 0) {
     return res.status(403).json({ error: NOT_AN_ADMIN });
   }
   await respondChanged(req, res, group);
@@ -247,18 +243,7 @@ export const requireAdmin = (req, res, next) =>
     if (await findGroup(req, res, { asAdmin: true })) next();
   }, CHANGE_FAILED)(req, res);
 
-// Also when it is unclear whether a change was saved: photos in use stay
-const eraseUnused = (publicIds) =>
-  eraseUnusedPhotos({ publicId: { $in: publicIds.filter(Boolean) } }).catch(
-    (error) =>
-      console.error("Group photos could not be checked:", error.message),
-  );
-
-const getPhotoId = async (groupId) =>
-  (await Group.findById(groupId, "avatarPublicId"))?.avatarPublicId;
-
 export const setPhoto = async (req, res) => {
-  const photoIds = [];
   try {
     const photo = await uploadAvatar(req.file);
     // Cloudinary can answer an error without saying so
@@ -266,25 +251,20 @@ export const setPhoto = async (req, res) => {
       throw new Error("Cloudinary returned no photo address");
     }
     const group = { _id: req.params.groupId };
-    photoIds.push(photo.public_id);
-    await notePhotos(photoIds);
-    photoIds.push(await getPhotoId(group._id));
-    await notePhotos(photoIds);
-    const before = await change(req, group, {
-      $set: { avatar: photo.secure_url, avatarPublicId: photo.public_id },
-    });
+    // Unless they were dismissed as admin during the upload
+    const before = await changePhoto(
+      Group,
+      adminOf(group._id, req.user._id),
+      { $set: { avatar: photo.secure_url, avatarPublicId: photo.public_id } },
+      photo.public_id,
+    );
     if (!before) return res.status(403).json({ error: NOT_AN_ADMIN });
-    // Another admin may have changed it in between
-    photoIds.push(before.avatarPublicId);
-    await notePhotos(photoIds);
     await respondChanged(req, res, group);
   } catch (error) {
     // Never log the whole error: Cloudinary adds our key and secret to it
     console.error("Group photo error:", error.message ?? error.error?.message);
     if (res.headersSent) return;
     res.status(500).json({ error: "The photo could not be uploaded" });
-  } finally {
-    eraseUnused(photoIds);
   }
 };
 
@@ -292,20 +272,11 @@ export const removePhoto = handle(async (req, res) => {
   const group = await findGroup(req, res, { asAdmin: true });
   if (!group) return;
   if (!group.avatar) return respond(req, res, 200, group);
-  const photoIds = [await getPhotoId(group._id)];
-  await notePhotos(photoIds);
-  try {
-    const before = await change(req, group, {
-      $unset: { avatar: 1, avatarPublicId: 1 },
-    });
-    if (!before) return res.status(403).json({ error: NOT_AN_ADMIN });
-    // Another admin may have changed it in between
-    photoIds.push(before.avatarPublicId);
-    await notePhotos(photoIds);
-    await respondChanged(req, res, group);
-  } finally {
-    eraseUnused(photoIds);
-  }
+  const before = await changePhoto(Group, adminOf(group._id, req.user._id), {
+    $unset: { avatar: 1, avatarPublicId: 1 },
+  });
+  if (!before) return res.status(403).json({ error: NOT_AN_ADMIN });
+  await respondChanged(req, res, group);
 }, "The photo could not be removed");
 
 const getUserId = (req, res) => {
