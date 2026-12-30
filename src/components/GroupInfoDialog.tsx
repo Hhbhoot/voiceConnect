@@ -195,7 +195,11 @@ const GroupInfoDialog = ({
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <div className="flex min-w-0 items-center gap-4">
-          {view === "members" && <GroupAvatar group={group} size="lg" />}
+          {view === "members" && (
+            <span className="shrink-0 tight:hidden">
+              <GroupAvatar group={group} size="lg" />
+            </span>
+          )}
           <DialogHeader
             className={cn("min-w-0 flex-1", view === "members" && "text-left")}
           >
@@ -239,7 +243,7 @@ const GroupInfoDialog = ({
             </Button>
             <Button
               variant="outline"
-              className="text-destructive hover:text-destructive"
+              className="h-auto min-h-10 whitespace-normal text-destructive hover:text-destructive"
               onClick={() => setLeaving(managed)}
             >
               <UserMinus />
@@ -261,7 +265,7 @@ const GroupInfoDialog = ({
         ) : (
           <>
             {isAdmin && (
-              <div className="grid gap-2 min-[360px]:grid-cols-2">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(9.5rem,100%),1fr))] gap-2">
                 <Button variant="outline" onClick={() => setIsEditing(true)}>
                   <Pencil />
                   Edit group
@@ -283,23 +287,27 @@ const GroupInfoDialog = ({
               {sorted.map((member) => (
                 <li
                   key={member.id}
-                  className="flex min-h-14 items-center gap-3 pl-1"
+                  className="flex min-h-14 items-center gap-3 pl-1 tight:py-2"
                 >
                   <UserAvatar user={member} />
-                  <span className="min-w-0 flex-1 truncate font-medium">
-                    {member.id === ownId ? "You" : member.username}
-                  </span>
-                  {member.isAdmin && (
-                    <span
-                      className={cn(
-                        "shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-highlight",
-                        // In line with those of the others, who have a button
-                        isAdmin && member.id === ownId && "mr-[3.25rem]",
-                      )}
-                    >
-                      Admin
+                  <div className="flex min-w-0 flex-1 items-center gap-x-3 tight:flex-wrap">
+                    <span className="min-w-0 flex-1 truncate font-medium tight:flex-auto tight:basis-full tight:whitespace-normal tight:break-words">
+                      {member.id === ownId ? "You" : member.username}
                     </span>
-                  )}
+                    {member.isAdmin && (
+                      <span
+                        className={cn(
+                          "shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-highlight",
+                          // In line with those of the others, who have a button
+                          isAdmin &&
+                            member.id === ownId &&
+                            "mr-[3.25rem] tight:mr-0",
+                        )}
+                      >
+                        Admin
+                      </span>
+                    )}
+                  </div>
                   {isAdmin && member.id !== ownId && (
                     <Button
                       variant="ghost"
@@ -314,7 +322,7 @@ const GroupInfoDialog = ({
                 </li>
               ))}
             </ul>
-            <div className="flex min-h-11 items-center justify-between gap-4 border-t pt-4">
+            <div className="flex min-h-11 items-center justify-between gap-4 border-t pt-4 tight:flex-wrap">
               <Label
                 htmlFor="mute-group"
                 className="flex items-center gap-2 leading-normal"
@@ -330,7 +338,7 @@ const GroupInfoDialog = ({
             </div>
             <Button
               variant="outline"
-              className="text-destructive hover:text-destructive"
+              className="h-auto min-h-10 whitespace-normal text-destructive hover:text-destructive"
               onClick={() =>
                 setLeaving(members.find((m) => m.id === ownId) ?? null)
               }

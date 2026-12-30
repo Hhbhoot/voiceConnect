@@ -60,7 +60,7 @@ const EmojiGrid = ({ onSelect }: EmojiGridProps) => (
       <TabsContent
         key={name}
         value={name}
-        className="h-56 grid-cols-8 content-start overflow-y-auto data-[state=active]:grid"
+        className="h-[min(14rem,45dvh)] grid-cols-[repeat(auto-fill,minmax(max(2rem,12.5%),1fr))] content-start overflow-y-auto data-[state=active]:grid"
       >
         {emojis.map((emoji) => (
           <button

@@ -22,10 +22,10 @@ const Section = ({ title, people, children }: SectionProps) =>
         {people.map((person) => (
           <li
             key={person.id}
-            className="flex items-center gap-3 py-3 pl-4 pr-2 sm:pr-3 lg:pl-3 lg:pr-1"
+            className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 py-3 pl-4 pr-2 sm:pr-3 lg:pl-3 lg:pr-1"
           >
             <UserAvatar user={person} />
-            <span className="min-w-0 flex-1 truncate font-medium">
+            <span className="min-w-0 flex-1 basis-12 truncate font-medium">
               {person.username}
             </span>
             {children(person)}

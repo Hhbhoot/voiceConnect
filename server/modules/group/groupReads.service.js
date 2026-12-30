@@ -22,8 +22,8 @@ const sendersToTell = async (userId, senders) => {
   return senders.filter((id) => !hidden.has(String(id)));
 };
 
-// The user has seen everything up to this message. Returns false if that was
-// known. What must stay hidden now is never shown later, as every message is
+// The user has seen everything up to this message. Returns null if that was
+// known, and otherwise whose messages were read, without those who must not know. What must stay hidden now is never shown later, as every message is
 // only looked at once.
 export const recordGroupRead = async (userId, message) => {
   const before = await Group.findOneAndUpdate(
@@ -35,14 +35,14 @@ export const recordGroupRead = async (userId, message) => {
     },
     { timestamps: false },
   );
-  if (!before) return false;
+  if (!before) return null;
   const { joinedAt, lastRead } = before.memberOf(userId);
   const from = lastRead?.at ?? new Date(0);
   const isKnown =
     from > message.createdAt ||
     (from.getTime() === message.createdAt.getTime() &&
       String(lastRead.message) >= String(message._id));
-  if (isKnown) return false;
+  if (isKnown) return null;
 
   const read = {
     group: message.group,
@@ -75,5 +75,5 @@ export const recordGroupRead = async (userId, message) => {
       { timestamps: false },
     );
   }
-  return true;
+  return senders.map(String);
 };

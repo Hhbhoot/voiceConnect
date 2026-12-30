@@ -106,7 +106,7 @@ const AppLayout = () => {
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <ConnectionBanner />
-        <main className="flex min-h-0 flex-1 flex-col">
+        <main className="flex min-h-0 flex-1 flex-col [container-type:inline-size]">
           <Outlet />
         </main>
       </div>
@@ -123,7 +123,7 @@ const AppLayout = () => {
               to={item.to}
               aria-current={isCurrent(item) ? "page" : undefined}
               className={cn(
-                "flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                "flex h-16 min-w-0 flex-col items-center justify-center gap-1 text-[length:min(0.75rem,3.8vw)] font-medium leading-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 isCurrent(item) ? "text-foreground" : "text-muted-foreground",
               )}
             >

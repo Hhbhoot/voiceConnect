@@ -290,6 +290,38 @@ test("the sender sees who has read a message", async () => {
   }
 });
 
+test("senders are told when their messages are read, unless it is hidden", async () => {
+  const told = (socket) => events(socket, "group-messages-read").length;
+  const byAlice = await write(aliceSocket);
+  clear();
+  await read(bobSocket, byAlice);
+  assert.deepEqual(await waitForEvent(aliceSocket, "group-messages-read"), {
+    groupId: group.id, // Not who, or what: the app asks for that
+  });
+  assert.equal(told(bobSocket) + told(carolSocket) + told(daveSocket), 0);
+
+  // Known already
+  clear();
+  bobSocket.emit("group-read", { groupId: group.id, messageId: byAlice.id });
+  await wait(100);
+  assert.equal(told(aliceSocket), 0);
+
+  // Only whose messages were read now
+  const byCarol = await write(carolSocket);
+  clear();
+  await read(bobSocket, byCarol);
+  await waitForEvent(carolSocket, "group-messages-read");
+  assert.equal(told(aliceSocket), 0);
+
+  const hidden = await write(aliceSocket);
+  await setReceipts(bob, false);
+  clear();
+  await read(bobSocket, hidden);
+  await wait(100);
+  assert.equal(told(aliceSocket), 0);
+  await setReceipts(bob, true);
+});
+
 test("whether a read is shown is decided when it happens", async () => {
   const readers = async (message) =>
     (await act(alice, "GET", message, "/readers")).data.readBy;

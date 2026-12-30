@@ -125,5 +125,10 @@ export default {
     plugin(({ addVariant }) =>
       addVariant("short", "@media (max-height: 480px)"),
     ),
+    // For narrow pages and windows with large text, by their width in letters.
+    // Below an element with `container`-type inline-size, as in AppLayout.
+    plugin(({ addVariant }) =>
+      addVariant("tight", "@container (max-width: 16rem)"),
+    ),
   ],
 } satisfies Config;

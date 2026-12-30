@@ -8,8 +8,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useSocket } from "@/contexts/SocketContext";
 import { describeMessage, type Message } from "@/lib/messages";
 import { groupService, type Group, type Readers } from "@/services/groups";
+
+const RELOAD_DELAY = 300; // In milliseconds. Many can read a message at once.
 
 interface PeopleProps {
   title: string;
@@ -65,9 +68,9 @@ const MessageInfoDialog = ({
   const isOwn = shown?.senderId === ownId;
   const requestRef = useRef(0); // Only the newest answer counts
 
-  const load = async (id: string) => {
+  const load = async (id: string, isReload = false) => {
     const request = ++requestRef.current;
-    setReaders(undefined);
+    if (!isReload) setReaders(undefined);
     setHasFailed(false);
     try {
       const loaded = await groupService.getReaders(group.id, id);
@@ -78,12 +81,46 @@ const MessageInfoDialog = ({
     }
   };
 
+  // Someone read it, joined or left while the window is open, or this may have
+  // been missed without a connection
+  const { socket, isConnected } = useSocket();
+  const wasConnectedRef = useRef(isConnected);
+  useEffect(() => {
+    const isBack = isConnected && !wasConnectedRef.current;
+    wasConnectedRef.current = isConnected;
+    if (!socket || !messageId || message?.senderId !== ownId) return;
+    let timeout: ReturnType<typeof setTimeout>;
+    const reload = () => {
+      clearTimeout(timeout);
+      timeout = setTimeout(() => load(messageId, true), RELOAD_DELAY);
+    };
+    const handleRead = ({ groupId }: { groupId: string }) => {
+      if (groupId === group.id) reload();
+    };
+    if (isBack) reload();
+    socket.on("group-messages-read", handleRead);
+    socket.on("groups-changed", reload);
+    return () => {
+      clearTimeout(timeout);
+      socket.off("group-messages-read", handleRead);
+      socket.off("groups-changed", reload);
+    };
+  }, [socket, isConnected, messageId, group.id]);
+
   useEffect(() => {
     if (message) setShown(message);
   }, [message]);
   useEffect(() => {
     if (message && message.senderId === ownId) load(message.id);
   }, [messageId]);
+
+  // Someone who left is not listed, also before the server has answered
+  const membersOf = (ids: string[] = []) =>
+    ids
+      .filter((id) => group.members.some((m) => m.id === id))
+      .map((id) => ({ id }));
+  const readBy = membersOf(readers?.readBy);
+  const others = membersOf(readers?.others);
 
   const reactions = (shown?.reactions ?? []).flatMap(({ userId, emoji }) =>
     emoji ? [{ id: userId, emoji }] : [],
@@ -96,7 +133,9 @@ const MessageInfoDialog = ({
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader className="min-w-0">
-          <DialogTitle>Message info</DialogTitle>
+          <DialogTitle className="px-6 tight:leading-snug sm:pl-0">
+            Message info
+          </DialogTitle>
           <DialogDescription className="break-words">
             {shown && describeMessage(shown)}
           </DialogDescription>
@@ -120,7 +159,7 @@ const MessageInfoDialog = ({
               Loading who has read it...
             </p>
           )}
-          {isOwn && hasFailed && (
+          {isOwn && !readers && hasFailed && (
             <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
               Who has read it could not be loaded.
               <Button
@@ -140,24 +179,16 @@ const MessageInfoDialog = ({
           )}
           {isOwn && readers && !readers.areReceiptsOff && (
             <>
-              {readers.readBy.length + readers.others.length === 0 ? (
+              {readBy.length + others.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   Nobody else in this group can see this message.
                 </p>
               ) : (
-                <People
-                  title="Read by"
-                  group={group}
-                  people={readers.readBy.map((id) => ({ id }))}
-                />
+                <People title="Read by" group={group} people={readBy} />
               )}
-              {readers.others.length > 0 && (
+              {others.length > 0 && (
                 <div>
-                  <People
-                    title="Not read yet"
-                    group={group}
-                    people={readers.others.map((id) => ({ id }))}
-                  />
+                  <People title="Not read yet" group={group} people={others} />
                   <p className="mt-1 text-xs text-muted-foreground">
                     People who don't share read receipts are listed here too.
                   </p>
