@@ -112,6 +112,9 @@ const messageSchema = new mongoose.Schema(
 
 // Indexes for efficient queries
 messageSchema.index({ sender: 1, recipient: 1, createdAt: -1 });
+// Searching all chats of a user, newest first
+messageSchema.index({ sender: 1, createdAt: -1, _id: -1 });
+messageSchema.index({ recipient: 1, createdAt: -1, _id: -1 });
 messageSchema.index({ createdAt: -1 });
 messageSchema.index({ status: 1 });
 messageSchema.index({ recipient: 1, status: 1 });

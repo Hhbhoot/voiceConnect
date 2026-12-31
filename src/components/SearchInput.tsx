@@ -4,10 +4,16 @@ import { Input } from "@/components/ui/input";
 interface SearchInputProps {
   label: string;
   value: string;
+  maxLength?: number;
   onChange: (value: string) => void;
 }
 
-const SearchInput = ({ label, value, onChange }: SearchInputProps) => (
+const SearchInput = ({
+  label,
+  value,
+  maxLength,
+  onChange,
+}: SearchInputProps) => (
   <div className="relative">
     <Search
       className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
@@ -18,6 +24,7 @@ const SearchInput = ({ label, value, onChange }: SearchInputProps) => (
       aria-label={label}
       placeholder={label}
       value={value}
+      maxLength={maxLength}
       onChange={(e) => onChange(e.target.value)}
       className="border-transparent bg-muted pl-9"
     />

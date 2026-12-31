@@ -89,6 +89,14 @@ export const contactSearchLimiter = createLimiter({
   message: { error: "Too many searches. Please wait a minute." },
 });
 
+// Each one reads many messages
+export const messageSearchLimiter = createLimiter({
+  windowMs: MINUTE,
+  limit: 60,
+  keyGenerator: (req) => req.user.id,
+  message: { error: "Too many searches. Please wait a minute." },
+});
+
 // Notifying many strangers
 export const contactRequestLimiter = createLimiter({
   windowMs: 60 * MINUTE,

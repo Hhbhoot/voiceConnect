@@ -14,6 +14,7 @@ import EmptyState from "@/components/EmptyState";
 import GroupAvatar from "@/components/GroupAvatar";
 import IconButton from "@/components/IconButton";
 import ListSkeleton from "@/components/ListSkeleton";
+import MessageResults, { SearchStatus } from "@/components/MessageResults";
 import MessageTicks from "@/components/MessageTicks";
 import MutedIcon from "@/components/MutedIcon";
 import PageHeader from "@/components/PageHeader";
@@ -25,6 +26,7 @@ import { useGroups } from "@/contexts/GroupContext";
 import { useMutes } from "@/contexts/MuteContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { useLoadConversations } from "@/hooks/use-load-conversations";
+import { useMessageSearch } from "@/hooks/use-message-search";
 import { useOutbox } from "@/hooks/use-outbox";
 import { formatShort } from "@/lib/format";
 import { lastActivity } from "@/lib/groups";
@@ -36,11 +38,13 @@ import {
 } from "@/lib/messages";
 import type { OutboxMessage } from "@/lib/outbox";
 import { withReceipts } from "@/lib/receipts";
+import { MAX_QUERY_LENGTH } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { authService } from "@/services/auth";
 import { chatState, type Conversation } from "@/services/chat";
 import type { Group } from "@/services/groups";
 import { outbox } from "@/services/outbox";
+import type { FoundMessage } from "@/services/search";
 
 // The latest message of a chat or group
 interface PreviewMessage {
@@ -227,6 +231,8 @@ const Entry = ({
   );
 };
 
+const HEADING = "px-5 pb-1 pt-2 text-sm font-semibold text-muted-foreground";
+
 interface ConversationListProps {
   activeUserId?: string;
   activeGroupId?: string;
@@ -258,6 +264,7 @@ const ConversationList = ({
     if (await reloadGroups()) newGroupRef.current?.focus();
   };
   const [searchQuery, setSearchQuery] = useState("");
+  const search = useMessageSearch(searchQuery);
   const unsent = useOutbox();
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
@@ -502,6 +509,38 @@ const ConversationList = ({
   const entries = [...chats, ...groupChats].sort(
     (a, b) => new Date(b.time).getTime() - new Date(a.time).getTime(),
   );
+
+  const describeFound = (message: FoundMessage) => {
+    const { partner, groupId, senderId, senderName } = message;
+    const own = senderId === ownId ? "You" : undefined;
+    if (partner) {
+      return {
+        title: partner.username,
+        avatar: <UserAvatar user={partner} />,
+        author: own,
+      };
+    }
+    const group = groups.find(({ id }) => id === groupId);
+    return {
+      title: group?.name ?? "Group",
+      avatar: <GroupAvatar group={group ?? { name: "Group" }} />,
+      author: own ?? senderName,
+    };
+  };
+  const openFound = ({ id: messageId, partner, groupId }: FoundMessage) => {
+    if (!partner) {
+      navigate(`/group?id=${groupId}`, { state: { messageId } });
+      return;
+    }
+    // Older chats are not in the list
+    const user = conversations.find((c) => c._id === partner.id)?.user;
+    if (user) navigate("/chat", { state: { ...chatState(user), messageId } });
+    else navigate(`/chat?user=${partner.id}`, { state: { messageId } });
+  };
+  const isSearching = search.status !== "idle";
+  const hasNoMessages =
+    !isSearching || (search.status === "ready" && search.results.length === 0);
+
   // People do not wait for the groups
   const isReady = status === "ready";
   const isComplete = isReady && (hasGroups || haveGroupsFailed);
@@ -529,9 +568,11 @@ const ConversationList = ({
         <SearchInput
           label="Search messages"
           value={searchQuery}
+          maxLength={MAX_QUERY_LENGTH}
           onChange={setSearchQuery}
         />
       </div>
+      <SearchStatus search={search} />
       <div className="flex-1 overflow-y-auto">
         {(status === "loading" ||
           (isReady && !isComplete && entries.length === 0)) && <ListSkeleton />}
@@ -555,7 +596,7 @@ const ConversationList = ({
             </Button>
           </div>
         )}
-        {isComplete && entries.length === 0 && (
+        {isComplete && entries.length === 0 && hasNoMessages && (
           <EmptyState
             icon={MessageSquare}
             title={query ? "No matches" : "No messages yet"}
@@ -570,9 +611,22 @@ const ConversationList = ({
             )}
           </EmptyState>
         )}
+        {isSearching && isReady && entries.length > 0 && (
+          <h2 className={HEADING}>Chats</h2>
+        )}
         <ul className="space-y-0.5 px-2 pb-2">
           {isReady && entries.map(({ element }) => element)}
         </ul>
+        {!hasNoMessages && (
+          <section aria-label="Messages" className="px-2 pb-2">
+            <h2 className={cn(HEADING, "px-3")}>Messages</h2>
+            <MessageResults
+              search={search}
+              describe={describeFound}
+              onChoose={openFound}
+            />
+          </section>
+        )}
       </div>
       <CreateGroupDialog
         isOpen={isCreatingGroup}
