@@ -207,9 +207,13 @@ const GroupConversation = ({ group }: { group: Group }) => {
         PAGE_SIZE,
         oldest.id,
       );
-      if (!isOpenRef.current) return;
+      // They may have been loaded again meanwhile, and these would leave a gap
+      const isStillOldest = ([first]: Message[]) => first?.id === oldest.id;
+      if (!isOpenRef.current || !isStillOldest(messagesRef.current)) return;
       if (older.length > 0) listRef.current?.keepPosition();
-      setMessages((prev) => mergeMessages(prev, older));
+      setMessages((prev) =>
+        isStillOldest(prev) ? mergeMessages(prev, older) : prev,
+      );
       setHasOlder(older.length >= PAGE_SIZE);
     } catch (error) {
       console.error("Error loading older messages:", error);
@@ -431,6 +435,7 @@ const GroupConversation = ({ group }: { group: Group }) => {
         hasOlder={hasOlder}
         isLoadingOlder={isLoadingOlder}
         onLoadOlder={loadOlder}
+        highlightedId={actions.highlightedId}
         emptyText="Write the first message to everyone in this group."
         renderMessage={renderMessage}
       />

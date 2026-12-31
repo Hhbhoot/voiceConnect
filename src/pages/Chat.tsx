@@ -170,7 +170,9 @@ const Chat = () => {
       listenersSetupRef.current = false;
       chatRoomJoinedRef.current = false;
     };
-  }, [chatUser, location.search, navigate]);
+    // Not when the chat that is open is chosen again. The address only matters
+    // while no person is known.
+  }, [chatUser?.id, chatUser ? "" : location.search, navigate]);
 
   // Must come after the effect above, which changes whose draft this is
   useEffect(() => {
@@ -390,10 +392,19 @@ const Chat = () => {
     setIsLoadingOlder(true);
     try {
       const older = await fetchBefore(oldest.id, PAGE_SIZE);
-      if (chatUserIdRef.current !== partnerId) return;
+      // The chat may have been loaded again meanwhile, and these would leave a gap
+      const isStillOldest = ([first]: Message[]) => first?.id === oldest.id;
+      if (
+        chatUserIdRef.current !== partnerId ||
+        !isStillOldest(messagesRef.current)
+      ) {
+        return;
+      }
 
       if (older.length > 0) listRef.current?.keepPosition();
-      setMessages((prev) => mergeMessages(prev, older));
+      setMessages((prev) =>
+        isStillOldest(prev) ? mergeMessages(prev, older) : prev,
+      );
       setHasOlder(older.length >= PAGE_SIZE);
     } catch (error) {
       console.error("Error loading older messages:", error);
@@ -801,6 +812,7 @@ const Chat = () => {
         hasOlder={hasOlder}
         isLoadingOlder={isLoadingOlder}
         onLoadOlder={loadOlderMessages}
+        highlightedId={actions.highlightedId}
         emptyText={canWrite ? `Say hello to ${partner.username}.` : undefined}
         renderMessage={renderMessage}
       />

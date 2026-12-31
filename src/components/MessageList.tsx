@@ -25,6 +25,7 @@ interface MessageListProps {
   hasOlder: boolean;
   isLoadingOlder: boolean;
   onLoadOlder: () => void;
+  highlightedId?: string; // The message the user went to
   emptyText?: string;
   renderMessage: (message: Message, index: number) => React.ReactNode;
 }
@@ -42,6 +43,7 @@ const MessageList = forwardRef<MessageListHandle, MessageListProps>(
       hasOlder,
       isLoadingOlder,
       onLoadOlder,
+      highlightedId,
       emptyText,
       renderMessage,
     },
@@ -53,6 +55,43 @@ const MessageList = forwardRef<MessageListHandle, MessageListProps>(
     const isNearBottomRef = useRef(true);
     const lastShownRef = useRef<{ id?: string; saved?: Message }>({});
     const keepDistanceFromBottomRef = useRef<number | null>(null);
+    const listElementRef = useRef<HTMLUListElement>(null);
+    // The message that stays in place when something above it, such as a photo,
+    // gets another height
+    const anchorRef = useRef<{
+      element: Element;
+      top: number;
+      scrollTop: number;
+    }>();
+
+    const topOf = (element: Element) =>
+      element.getBoundingClientRect().top -
+      viewportRef.current!.getBoundingClientRect().top;
+
+    const setAnchor = (element?: Element | null) => {
+      anchorRef.current = element
+        ? {
+            element,
+            top: topOf(element),
+            scrollTop: viewportRef.current!.scrollTop,
+          }
+        : undefined;
+    };
+
+    // The one in the middle of what is shown
+    const findMiddle = () => {
+      const rows = listElementRef.current?.children;
+      if (!rows) return undefined;
+      const middle = viewportRef.current!.clientHeight / 2;
+      let start = 0;
+      let end = rows.length - 1;
+      while (start < end) {
+        const index = Math.ceil((start + end) / 2);
+        if (topOf(rows[index]) <= middle) start = index;
+        else end = index - 1;
+      }
+      return rows[start];
+    };
 
     useImperativeHandle(ref, () => ({
       keepPosition: () => {
@@ -103,13 +142,26 @@ const MessageList = forwardRef<MessageListHandle, MessageListProps>(
       }
     }, [messages, isLoading]);
 
-    // Stay at the bottom when a photo loads, a message is edited, or the box to
-    // write in grows
+    // It stays where it is, also near the bottom, until the user scrolls
+    useLayoutEffect(() => {
+      if (!highlightedId) return;
+      isNearBottomRef.current = false;
+      setAnchor(document.getElementById(`message-${highlightedId}`));
+    }, [highlightedId]);
+
+    // Stay at the bottom, or at the message being read, when a photo loads, a
+    // message is edited, or the box to write in grows
     useEffect(() => {
       const viewport = viewportRef.current;
       if (!viewport || !contentRef.current) return;
       const observer = new ResizeObserver(() => {
-        if (isNearBottomRef.current) viewport.scrollTop = viewport.scrollHeight;
+        const anchor = anchorRef.current;
+        if (isNearBottomRef.current) {
+          viewport.scrollTop = viewport.scrollHeight;
+        } else if (anchor?.element.isConnected) {
+          viewport.scrollTop += topOf(anchor.element) - anchor.top;
+          anchor.scrollTop = viewport.scrollTop;
+        }
       });
       observer.observe(viewport);
       observer.observe(contentRef.current);
@@ -118,11 +170,14 @@ const MessageList = forwardRef<MessageListHandle, MessageListProps>(
 
     const handleScroll = (event: React.UIEvent<HTMLElement>) => {
       const viewport = event.currentTarget;
+      if (viewport.scrollTop < 100 && hasOlder) onLoadOlder();
+      // Not scrolled by the user, but to keep a message in place
+      if (viewport.scrollTop === anchorRef.current?.scrollTop) return;
+      setAnchor(findMiddle());
       const distance =
         viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
       isNearBottomRef.current = distance < 100;
       if (isNearBottomRef.current) setHasUnseen(false);
-      if (viewport.scrollTop < 100 && hasOlder) onLoadOlder();
     };
 
     return (
@@ -170,7 +225,7 @@ const MessageList = forwardRef<MessageListHandle, MessageListProps>(
                     </Button>
                   </div>
                 )}
-                <ul>{messages.map(renderMessage)}</ul>
+                <ul ref={listElementRef}>{messages.map(renderMessage)}</ul>
               </>
             )}
           </div>
