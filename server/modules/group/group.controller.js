@@ -21,7 +21,7 @@ import {
 import GroupMessage from "./groupMessage.model.js";
 
 const DAY = 24 * 60 * 60;
-const MAX_PAGE_SIZE = 100;
+const MAX_PAGE_SIZE = 500; // To go back to an old message
 
 const handle = (action, message) => async (req, res) => {
   try {

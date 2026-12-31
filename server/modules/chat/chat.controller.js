@@ -4,7 +4,7 @@ import Contact from "../contact/contact.model.js";
 import { recordRead } from "./receipts.service.js";
 import { isValidId } from "../shared/validate.js";
 
-const MAX_PAGE_SIZE = 100;
+const MAX_PAGE_SIZE = 500; // To go back to an old message
 
 // Get chat messages, oldest first. ?before=<message id> returns earlier ones.
 export const getMessages = async (req, res) => {
