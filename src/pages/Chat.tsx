@@ -15,6 +15,7 @@ import MutedIcon from "@/components/MutedIcon";
 import { PersonMenu, usePersonDialogs } from "@/components/PersonMenu";
 import UserAvatar from "@/components/UserAvatar";
 import MessageRow from "@/components/MessageRow";
+import MessageSearchDialog from "@/components/MessageSearchDialog";
 import ReactionPicker from "@/components/ReactionPicker";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/use-toast";
@@ -23,6 +24,7 @@ import { useBlocks } from "@/contexts/BlockContext";
 import { useContacts } from "@/contexts/ContactContext";
 import { useMutes } from "@/contexts/MuteContext";
 import { useSocket } from "@/contexts/SocketContext";
+import { useJumpToMessage } from "@/hooks/use-jump-to-message";
 import { useMessageActions } from "@/hooks/use-message-actions";
 import { useOutbox } from "@/hooks/use-outbox";
 import { getDraft, setDraft } from "@/lib/drafts";
@@ -72,7 +74,9 @@ const Chat = () => {
   const { isMuted } = useMutes();
 
   // Get chat partner from navigation state
-  const state = location.state as ReturnType<typeof chatState> | null;
+  const state = location.state as
+    | (Partial<ReturnType<typeof chatState>> & { messageId?: string })
+    | null;
   const isOwnState = state?.viewerId === authService.getCurrentUser()?.id;
   const chatUser = isOwnState ? state?.chatUser : undefined;
   const blocked = isBlocked(chatUser?.id);
@@ -104,6 +108,7 @@ const Chat = () => {
   const [partnerProfile, setPartnerProfile] = useState<Partial<User>>({});
   const [reactingTo, setReactingTo] = useState<Message | null>(null);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
+  const [hasHistory, setHasHistory] = useState(false); // It was loaded
   const [hasOlder, setHasOlder] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const listRef = useRef<MessageListHandle>(null);
@@ -128,6 +133,8 @@ const Chat = () => {
     hasChat: true,
     onClosed: (button) => button.focus(),
   });
+  const [isSearching, setIsSearching] = useState(false);
+  const menuButtonRef = useRef<HTMLElement | null>(null);
   const isUnblockingRef = useRef(false); // Started in this tab
   const chatUserIdRef = useRef(chatUser?.id);
   chatUserIdRef.current = chatUser?.id;
@@ -158,7 +165,9 @@ const Chat = () => {
     shownUserIdRef.current = chatUser.id;
     actions.open(getDraft(chatUser.id));
     setDeleting(null);
+    setIsSearching(false);
     setMessages([]);
+    setHasHistory(false);
     setHasOlder(false);
     setListKey((prev) => prev + 1);
 
@@ -170,8 +179,8 @@ const Chat = () => {
       listenersSetupRef.current = false;
       chatRoomJoinedRef.current = false;
     };
-    // Not when the chat that is open is chosen again. The address only matters
-    // while no person is known.
+    // Not when the chat that is open is chosen again, such as for a message that
+    // was found. The address only matters while no person is known.
   }, [chatUser?.id, chatUser ? "" : location.search, navigate]);
 
   // Must come after the effect above, which changes whose draft this is
@@ -208,7 +217,10 @@ const Chat = () => {
       if (user) {
         navigate(`/chat?user=${user.id}`, {
           replace: true,
-          state: chatState(user as User),
+          state: {
+            ...chatState(user as User),
+            messageId: state?.messageId,
+          },
         });
         return;
       }
@@ -348,6 +360,7 @@ const Chat = () => {
     if (latest.length !== history.length) return; // Reply for a previous chat
     setMessages((prev) => applyLatestPage(prev, latest));
     setHasOlder(latest.length >= PAGE_SIZE);
+    setHasHistory(true);
     setIsLoadingHistory(false);
     if (latest.length >= PAGE_SIZE) refreshOlder(latest[0]);
   };
@@ -383,22 +396,25 @@ const Chat = () => {
     }
   };
 
-  const loadOlderMessages = async () => {
+  // False if it failed
+  const loadOlderMessages = async (limit = PAGE_SIZE) => {
     const [oldest] = messagesRef.current;
-    if (isLoadingOlderRef.current || !oldest || !currentUser) return;
+    if (isLoadingOlderRef.current || !oldest || !currentUser) {
+      return true;
+    }
 
     const partnerId = chatUser.id;
     isLoadingOlderRef.current = true;
     setIsLoadingOlder(true);
     try {
-      const older = await fetchBefore(oldest.id, PAGE_SIZE);
+      const older = await fetchBefore(oldest.id, limit);
       // The chat may have been loaded again meanwhile, and these would leave a gap
       const isStillOldest = ([first]: Message[]) => first?.id === oldest.id;
       if (
         chatUserIdRef.current !== partnerId ||
         !isStillOldest(messagesRef.current)
       ) {
-        return;
+        return true;
       }
 
       if (older.length > 0) listRef.current?.keepPosition();
@@ -406,6 +422,7 @@ const Chat = () => {
         isStillOldest(prev) ? mergeMessages(prev, older) : prev,
       );
       setHasOlder(older.length >= PAGE_SIZE);
+      return true;
     } catch (error) {
       console.error("Error loading older messages:", error);
       toast({
@@ -413,11 +430,20 @@ const Chat = () => {
         description: "Please try again.",
         variant: "destructive",
       });
+      return false;
     } finally {
       isLoadingOlderRef.current = false;
       setIsLoadingOlder(false);
     }
   };
+  const { jumpTo, isJumping } = useJumpToMessage({
+    messages: savedMessages,
+    isLoaded: hasHistory,
+    hasOlder,
+    isLoadingOlder,
+    loadOlder: loadOlderMessages,
+    goToMessage: actions.goToMessage,
+  });
 
   // This socket receives the user's messages from every conversation
   const isInThisChat = (message: Message) => {
@@ -797,6 +823,10 @@ const Chat = () => {
             person={partner}
             isContact={canWrite}
             canMute={canWrite || isMuted(partner.id)}
+            onSearch={(button) => {
+              menuButtonRef.current = button;
+              setIsSearching(true);
+            }}
             onChoose={openPersonDialog}
           />
         </div>
@@ -811,7 +841,8 @@ const Chat = () => {
         isLoading={isLoadingHistory}
         hasOlder={hasOlder}
         isLoadingOlder={isLoadingOlder}
-        onLoadOlder={loadOlderMessages}
+        onLoadOlder={() => loadOlderMessages()}
+        isJumping={isJumping}
         highlightedId={actions.highlightedId}
         emptyText={canWrite ? `Say hello to ${partner.username}.` : undefined}
         renderMessage={renderMessage}
@@ -877,6 +908,15 @@ const Chat = () => {
       )}
 
       {personDialogs}
+      <MessageSearchDialog
+        chatName={partner.username}
+        place={{ partnerId: partner.id }}
+        nameOf={({ senderId }) => nameOf(senderId)}
+        isOpen={isSearching}
+        onClose={() => setIsSearching(false)}
+        onChoose={jumpTo}
+        onFocusBack={() => menuButtonRef.current?.focus()}
+      />
       <DeleteMessageDialog
         message={deleting}
         isOwn={!!deleting && isOwn(deleting)}

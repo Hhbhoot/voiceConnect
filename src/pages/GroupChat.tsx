@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowLeft, Info, Users } from "lucide-react";
+import { ArrowLeft, Info, Search, Users } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import DeleteMessageDialog from "@/components/DeleteMessageDialog";
 import EmptyState from "@/components/EmptyState";
@@ -16,6 +16,7 @@ import MessageMenu from "@/components/MessageMenu";
 import MessageQuote from "@/components/MessageQuote";
 import MessageReactions from "@/components/MessageReactions";
 import MessageRow from "@/components/MessageRow";
+import MessageSearchDialog from "@/components/MessageSearchDialog";
 import MutedIcon from "@/components/MutedIcon";
 import ReactionPicker from "@/components/ReactionPicker";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,7 @@ import { useGroups, useOpenGroupId } from "@/contexts/GroupContext";
 import { useMutes } from "@/contexts/MuteContext";
 import { useSocket } from "@/contexts/SocketContext";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { useJumpToMessage } from "@/hooks/use-jump-to-message";
 import { useMessageActions } from "@/hooks/use-message-actions";
 import { useOutbox } from "@/hooks/use-outbox";
 import { getDraft, setDraft } from "@/lib/drafts";
@@ -94,6 +96,8 @@ const GroupConversation = ({ group }: { group: Group }) => {
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const isLoadingOlderRef = useRef(false); // Scroll events outpace re-renders
   const [showInfo, setShowInfo] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<MessageListHandle>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const infoButtonRef = useRef<HTMLButtonElement>(null);
@@ -196,25 +200,25 @@ const GroupConversation = ({ group }: { group: Group }) => {
     load();
   }, [isConnected]);
 
-  const loadOlder = async () => {
+  // False if it failed
+  const loadOlder = async (limit = PAGE_SIZE) => {
     const [oldest] = savedMessages;
-    if (isLoadingOlderRef.current || !oldest) return;
+    if (isLoadingOlderRef.current || !oldest) return true;
     isLoadingOlderRef.current = true;
     setIsLoadingOlder(true);
     try {
-      const older = await groupService.getMessages(
-        group.id,
-        PAGE_SIZE,
-        oldest.id,
-      );
+      const older = await groupService.getMessages(group.id, limit, oldest.id);
       // They may have been loaded again meanwhile, and these would leave a gap
       const isStillOldest = ([first]: Message[]) => first?.id === oldest.id;
-      if (!isOpenRef.current || !isStillOldest(messagesRef.current)) return;
+      if (!isOpenRef.current || !isStillOldest(messagesRef.current)) {
+        return true;
+      }
       if (older.length > 0) listRef.current?.keepPosition();
       setMessages((prev) =>
         isStillOldest(prev) ? mergeMessages(prev, older) : prev,
       );
       setHasOlder(older.length >= PAGE_SIZE);
+      return true;
     } catch (error) {
       console.error("Error loading older messages:", error);
       toast({
@@ -222,11 +226,20 @@ const GroupConversation = ({ group }: { group: Group }) => {
         description: "Please try again.",
         variant: "destructive",
       });
+      return false;
     } finally {
       isLoadingOlderRef.current = false;
       setIsLoadingOlder(false);
     }
   };
+  const { jumpTo, isJumping } = useJumpToMessage({
+    messages: savedMessages,
+    isLoaded: !isLoading && !hasFailed,
+    hasOlder,
+    isLoadingOlder,
+    loadOlder,
+    goToMessage: actions.goToMessage,
+  });
 
   useEffect(() => {
     const show = (message: Message) => {
@@ -415,14 +428,22 @@ const GroupConversation = ({ group }: { group: Group }) => {
             {listMembers(group, currentUser?.id)}
           </p>
         </div>
-        <IconButton
-          ref={infoButtonRef}
-          label="Group members"
-          onClick={() => setShowInfo(true)}
-          className="shrink-0 text-muted-foreground"
-        >
-          <Info />
-        </IconButton>
+        <div className="flex shrink-0 text-muted-foreground sm:gap-1">
+          <IconButton
+            ref={searchButtonRef}
+            label="Search messages"
+            onClick={() => setIsSearching(true)}
+          >
+            <Search />
+          </IconButton>
+          <IconButton
+            ref={infoButtonRef}
+            label="Group members"
+            onClick={() => setShowInfo(true)}
+          >
+            <Info />
+          </IconButton>
+        </div>
       </header>
 
       <MessageList
@@ -434,7 +455,8 @@ const GroupConversation = ({ group }: { group: Group }) => {
         onRetry={hasFailed ? load : undefined}
         hasOlder={hasOlder}
         isLoadingOlder={isLoadingOlder}
-        onLoadOlder={loadOlder}
+        onLoadOlder={() => loadOlder()}
+        isJumping={isJumping}
         highlightedId={actions.highlightedId}
         emptyText="Write the first message to everyone in this group."
         renderMessage={renderMessage}
@@ -463,6 +485,15 @@ const GroupConversation = ({ group }: { group: Group }) => {
         }
       />
 
+      <MessageSearchDialog
+        chatName={group.name}
+        place={{ groupId: group.id }}
+        nameOf={(m) => nameOf(m.senderId, m.senderName)}
+        isOpen={isSearching}
+        onClose={() => setIsSearching(false)}
+        onChoose={jumpTo}
+        onFocusBack={() => searchButtonRef.current?.focus()}
+      />
       <GroupInfoDialog
         group={group}
         isOpen={showInfo}

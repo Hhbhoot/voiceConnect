@@ -25,6 +25,7 @@ interface MessageListProps {
   hasOlder: boolean;
   isLoadingOlder: boolean;
   onLoadOlder: () => void;
+  isJumping: boolean; // To a message that is not loaded yet
   highlightedId?: string; // The message the user went to
   emptyText?: string;
   renderMessage: (message: Message, index: number) => React.ReactNode;
@@ -43,6 +44,7 @@ const MessageList = forwardRef<MessageListHandle, MessageListProps>(
       hasOlder,
       isLoadingOlder,
       onLoadOlder,
+      isJumping,
       highlightedId,
       emptyText,
       renderMessage,
@@ -230,6 +232,14 @@ const MessageList = forwardRef<MessageListHandle, MessageListProps>(
             )}
           </div>
         </div>
+        {isJumping && !isLoading && (
+          <p
+            role="status"
+            className="absolute left-1/2 top-4 -translate-x-1/2 whitespace-nowrap rounded-full bg-card px-4 py-1.5 text-sm text-muted-foreground shadow-lg"
+          >
+            Opening message...
+          </p>
+        )}
         {hasUnseen && (
           <Button
             size="sm"
